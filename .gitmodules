@@ -1,0 +1,3 @@
+[submodule "vendor/syncplay"]
+	path = vendor/syncplay
+	url = https://github.com/Syncplay/syncplay

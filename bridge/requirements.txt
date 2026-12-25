@@ -1,0 +1,6 @@
+twisted[tls]
+pem
+certifi
+service_identity
+pypiwin32; sys_platform == "win32"
+zope.interface; sys_platform == "win32"
