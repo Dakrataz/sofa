@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { texts } from '../../shared/texts.ts'
   import type { Pose, Tone } from '../../shared/types.ts'
   import Character from './Character.svelte'
+  import { words } from './words.svelte.ts'
 
   export interface Seat {
     id: string
@@ -30,7 +30,7 @@
         <div class="tag">
           <div class="name">{seat.name}</div>
           <div class="status {seat.tone}">{seat.status}</div>
-          {#if seat.older}<div class="status plain">{texts.status.older}</div>{/if}
+          {#if seat.older}<div class="status plain">{words.texts.status.older}</div>{/if}
         </div>
         {#key seat.beat}
           <Character look={seat.look} wears={seat.wears} pose={seat.pose} late={i * 0.9} width={112} height={138} shine />

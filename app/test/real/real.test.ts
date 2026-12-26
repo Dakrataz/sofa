@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,12 +10,24 @@ const project = join(import.meta.dirname, '../../..')
 const python = process.platform === 'win32' ? join(project, '.venv/Scripts/python.exe') : join(project, '.venv/bin/python')
 const windowsOnly = process.platform === 'win32'
 
-/** A small film with its own picture, made once. */
-function film(name: string, seconds: number): string {
+/** A small film with its own picture, made once. Chapters: title, start, end */
+function film(name: string, seconds: number, chapters: [string, number, number][] = []): string {
   const path = join(project, 'test', name)
   if (!existsSync(path)) {
-    const source = ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', 'sine', '-t', String(seconds)]
-    execFileSync('ffmpeg', ['-v', 'error', ...source, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', path])
+    const source = ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', 'sine']
+    const list = join(tmpdir(), `sofa-chapters-${process.pid}.txt`)
+    if (chapters.length > 0) {
+      writeFileSync(list, [';FFMETADATA1', ...chapters.map(([title, from, to]) => `[CHAPTER]\nTIMEBASE=1/1\nSTART=${from}\nEND=${to}\ntitle=${title}`)].join('\n'))
+      source.push('-i', list, '-map', '0:v', '-map', '1:a', '-map_metadata', '2')
+    }
+    try {
+      execFileSync('ffmpeg', ['-v', 'error', ...source, '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', path], { timeout: 60_000 })
+    } catch (e) {
+      rmSync(path, { force: true }) // never leave half a film for the next test
+      throw e
+    } finally {
+      rmSync(list, { force: true })
+    }
   }
   return path
 }
@@ -32,9 +44,10 @@ interface Film {
 
 const test = base.extend<{ open: (name: string, settings?: Record<string, unknown>, folder?: string) => Promise<Sofa>; tag: string }>({
   tag: async ({}, use) => use(`T${process.pid}${Date.now() % 100_000}`),
-  open: async ({ tag }, use) => {
+  open: async ({ tag }, use, info) => {
     const opened: Sofa[] = []
     const folders: string[] = []
+    const start = Date.now()
     await use(async (name, settings = {}, folder = mkdtempSync(join(tmpdir(), 'sofa-real-'))) => {
       folders.push(folder)
       const title = `--title=${tag}-${name}|\${=time-pos}|\${pause}|\${fullscreen}|\${mute}|\${show-in-taskbar}`
@@ -42,7 +55,11 @@ const test = base.extend<{ open: (name: string, settings?: Record<string, unknow
       opened.push(sofa)
       return sofa
     })
+    // The clicks of the test don't count for this, only a real hand. It can lose clicks, or leave the full screen
+    const idle = await opened.at(-1)?.app.evaluate(({ powerMonitor }) => powerMonitor.getSystemIdleTime()).catch(() => null)
+    if (typeof idle === 'number' && idle < (Date.now() - start) / 1000) console.log(`NOT ALONE: somebody used mouse or keys ${idle} s before the end of "${info.title}"`)
     await Promise.all(opened.map((s) => s.app.close().catch(() => {})))
+    if (info.status !== info.expectedStatus) for (const [i, folder] of folders.entries()) cpSync(join(folder, 'logs'), info.outputPath(`logs-${i}`), { recursive: true })
     for (const folder of folders) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   },
 })
@@ -108,7 +125,7 @@ const seat = (page: Page, name: string): ReturnType<Page['locator']> => page.get
 test('two apps, from the start screen to a synced film and on to the next episode', async ({ open, tag }) => {
   test.skip(!windowsOnly, 'looks at the film windows with Windows functions')
   const one = film('Paper Birds - 01.mkv', 16)
-  const two = film('Paper Birds - 02.mkv', 40)
+  film('Paper Birds - 02.mkv', 40)
   const port = 19300 + (process.pid % 500)
   const stop = await server(port)
   try {
@@ -154,20 +171,15 @@ test('two apps, from the start screen to a synced film and on to the next episod
     // The end: everybody is back on the sofa, and nobody hears that the film is still running
     for (const { page } of [a, b]) await expect(page.getByText('That was it! What is next?')).toBeVisible()
     await a.page.waitForTimeout(1500)
-    for (const { page } of [a, b]) {
-      await expect(page.getByRole('button', { name: 'I am ready' })).toBeEnabled()
-      await expect(page.getByText('Episode 1', { exact: true })).toBeVisible()
-    }
+    for (const { page } of [a, b]) await expect(page.getByText('Episode 2 is ready. Nobody sees what you pick.')).toBeVisible()
     for (const f of Object.values(films(tag))) expect(f).toMatchObject({ paused: true, muted: true, minimized: true, taskbar: false })
 
     // The next episode, from the beginning
-    await a.choose(two)
-    await press(a.page, 'Choose another video')
-    await expect(seat(b.page, 'Alex')).toContainText('Has episode 2')
-    await b.choose(two)
-    await press(b.page, 'Choose another video')
-    for (const { page } of [a, b]) for (const name of ['Alex', 'Mia']) await expect(seat(page, name)).toContainText('Not ready yet')
-    for (const { page } of [a, b]) await press(page, 'I am ready')
+    await press(a.page, 'One more')
+    await expect(a.page.getByText('Waiting for the others')).toBeVisible()
+    await press(b.page, 'One more')
+    for (const { page } of [a, b]) await expect(page.getByRole('button', { name: 'Start for everyone' })).toBeEnabled()
+    for (const { folder } of [a, b]) for (const log of ['sofa.log', 'mpv.log']) expect(readFileSync(join(folder, 'logs', log), 'utf8'), 'nobody finds out who picked what').not.toMatch(/\bvote\b/)
     await press(b.page, 'Start for everyone')
     for (const { page } of [a, b]) await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
     await a.page.waitForTimeout(3000)
@@ -292,6 +304,64 @@ test('two apps, on top of the film: buttons, cards, a pulled cable, and the next
     await press(next.page, 'Start from the beginning')
     await expect.poll(() => films(tag)['Alex']?.time).toBeLessThan(0.5)
     expect(films(tag)['Alex']?.paused).toBe(true)
+  } finally {
+    stop()
+  }
+})
+
+test('two apps skip the opening, go back 15 seconds, and skip the ending', async ({ open, tag }) => {
+  test.skip(!windowsOnly, 'presses the buttons with Windows functions')
+  const long = film('Paper Birds - 08.mkv', 120, [['Opening', 0, 30], ['Part one', 30, 100], ['Ending', 100, 120]])
+  const port = 19850 + (process.pid % 40)
+  const stop = await server(port)
+  try {
+    const settings = { server: `127.0.0.1:${port}` }
+    const [a, b] = await Promise.all([open('Alex', settings), open('Mia', { ...settings, language: 'de' })])
+    await Promise.all([a.sit('Alex', 'friday-anime', long), b.sit('Mia', 'friday-anime', long)])
+    await expect(a.page.getByText('Not ready yet')).toHaveCount(2)
+    for (const { folder } of [a, b]) await expect.poll(() => readFileSync(join(folder, 'logs/sofa.log'), 'utf8')).toContain('warm-up for')
+    await press(a.page, 'I am ready')
+    await press(b.page, 'Ich bin bereit')
+    await press(a.page, 'Start for everyone')
+    await expect(b.page.getByRole('button', { name: 'Film zeigen' })).toBeVisible()
+    await expect.poll(() => films(tag)['Mia']?.time).toBeGreaterThan(1)
+
+    const at = (who: string, x: string, y: string): void => void films(`${tag}-${who}`, 'press', x, y)
+    const times = (): number[] => ['Alex', 'Mia'].map((who) => films(tag)[who]?.time ?? 0)
+    const paused = (): boolean[] => ['Alex', 'Mia'].map((who) => films(tag)[who]?.paused ?? false)
+    const SKIP = ['L130', 'B186'] as const
+
+    at('Alex', ...SKIP)
+    await expect.poll(() => Math.min(...times())).toBeGreaterThan(30)
+    await a.page.waitForTimeout(1500)
+    const after = times()
+    console.log('after the opening:', JSON.stringify(after))
+    expect(Math.max(...after)).toBeLessThan(40)
+    expect(Math.abs((after[0] ?? 0) - (after[1] ?? 99))).toBeLessThan(0.5)
+
+    // "Wait, what happened?"
+    at('Mia', 'M0', 'B43')
+    await expect.poll(paused).toEqual([true, true])
+    await a.page.waitForTimeout(800)
+    const [spot = 0] = times()
+    at('Mia', 'M-119', 'B282')
+    await expect.poll(() => Math.max(...times().map((time) => Math.abs(time - (spot - 15))))).toBeLessThan(0.6)
+    console.log('stopped at', spot, 'and went back to', JSON.stringify(times()))
+    await a.page.waitForTimeout(1000)
+    expect(paused()).toEqual([true, true])
+    at('Alex', 'M-180', 'B220') // carry on
+    await expect.poll(paused).toEqual([false, false])
+
+    // Into the ending, and out of it. It is the last chapter, so the episode is over
+    at('Alex', 'R-200', 'B114')
+    await expect.poll(() => Math.min(...times())).toBeGreaterThan(100)
+    await a.page.waitForTimeout(800)
+    at('Mia', ...SKIP)
+    await expect(a.page.getByText('That was it! What is next?')).toBeVisible()
+    await expect(b.page.getByText('Was kommt als Nächstes?')).toBeVisible()
+    await expect.poll(() => Math.max(...times())).toBeLessThan(0.5)
+    for (const f of Object.values(films(tag))) expect(f).toMatchObject({ paused: true, muted: true, minimized: true, taskbar: false })
+    await expect(a.page.getByRole('button', { name: 'I am ready' })).toBeEnabled() // there is no episode 9
   } finally {
     stop()
   }

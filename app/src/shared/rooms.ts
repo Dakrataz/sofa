@@ -19,7 +19,7 @@ export function tidyRoom(text: string): string {
 
 /** Finds the room in a pasted invite. Any other text comes back as it is. */
 export function readInvite(text: string): string {
-  const found = [...text.matchAll(/room:[ \t]*(\S+)/gi)].at(-1)
+  const found = [...text.matchAll(/(?:room|raum):[ \t]*(\S+)/gi)].at(-1)
   return found?.[1] ?? text
 }
 

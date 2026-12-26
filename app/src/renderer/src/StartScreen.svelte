@@ -1,9 +1,9 @@
 <script lang="ts">
   import { readInvite, tidyRoom } from '../../shared/rooms.ts'
-  import { texts } from '../../shared/texts.ts'
   import { NAME_MAX, ROOM_MAX, type Profile, type Video } from '../../shared/types.ts'
   import Character from './Character.svelte'
   import { looks } from './looks.ts'
+  import { words } from './words.svelte.ts'
 
   interface Props {
     profile: Profile
@@ -19,7 +19,7 @@
   }
   let { profile = $bindable(), video, looking, unreadable, seating, onchoose, onsit, onback }: Props = $props()
 
-  const t = texts.start
+  const t = $derived(words.texts.start)
   let nudged = $state(false)
   let nameField = $state<HTMLInputElement>()
   let dropArea = $state<HTMLButtonElement>()
@@ -146,7 +146,7 @@
   <div class="go">
     <button class="big" disabled={seating || looking}>{seating ? t.going : t.go}</button>
     {#if seating}
-      <button type="button" class="link" onclick={onback}>{texts.problem.back}</button>
+      <button type="button" class="link" onclick={onback}>{words.texts.problem.back}</button>
     {/if}
     <div id="hint" class={['hint', { bad: nudge !== null || unreadable }]} role="status">{seating ? '' : hint}</div>
   </div>

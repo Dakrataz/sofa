@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { texts } from '../../shared/texts.ts'
   import Emoji from './Emoji.svelte'
+  import { words } from './words.svelte.ts'
 
   let { disabled }: { disabled: boolean } = $props()
-  const t = texts.reactions
+  const t = $derived(words.texts.reactions)
   /** One at a time, as on top of the film. Every one of them is a message to everybody. */
   const PAUSE = 700
   let tired = $state(false)
@@ -17,7 +17,7 @@
 </script>
 
 <div role="group" class={{ tired }} aria-label={t.label}>
-  {#each t.names as name, i (name)}
+  {#each t.names as name, i (i)}
     <button aria-label={name} {disabled} onclick={() => react(i + 1)}>
       <svg aria-hidden="true" viewBox="0 0 48 48" width="36" height="36"><Emoji kind={i + 1} /></svg>
     </button>

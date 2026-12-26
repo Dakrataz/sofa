@@ -16,6 +16,7 @@ send hearts right on top of the film.
 - **Best quality.** Everybody plays their own copy of the file. Nothing is streamed or squeezed, so 4K, HDR and
   surround sound stay as they are.
 - **Big, simple buttons.** No accounts, nothing to set up.
+- **English and German.** Sofa takes the language of your computer. The gear at the top right changes it.
 - **Your video stays on your computer.** Only your name, the room, the chat, and the name, length and size of your
   video go through the server where you all meet.
 
@@ -78,6 +79,9 @@ Move the mouse and the buttons appear. Press pause and say why, so nobody has to
 
 <img src="docs/pictures/pause.png" width="700" alt="A card on the film: Alex is getting snacks. Carry on together">
 
+**Skip the opening** jumps over the opening or the ending, for everyone. The button is only there when your file has chapters
+that say where they are. And **Wait, what happened?** on the pause card takes everyone back 15 seconds.
+
 | Key | What it does |
 |---|---|
 | Space | Pause or carry on, for everyone |
@@ -86,6 +90,13 @@ Move the mouse and the buttons appear. Press pause and say why, so nobody has to
 | M | Sound off or on, only for you |
 | F | Full screen or window |
 | Enter | Write to everyone |
+
+### 5. One more?
+
+After an episode, Sofa looks for the next one in your folder and asks everybody: **One more**, **Short break** or **Enough for
+today**? One person who has had enough is enough, and nobody sees who that was.
+
+<img src="docs/pictures/one-more.png" width="700" alt="The waiting room after an episode asks: One more? Episode 5 is ready. Theo doesn't have it yet.">
 
 ## If something is wrong
 
@@ -96,9 +107,12 @@ Move the mouse and the buttons appear. Press pause and say why, so nobody has to
 | **"The film player is missing"** (Linux) | Install **mpv** from your software store, then press "Try again". |
 | The film stutters, or your computer gets loud | Click the gear at the top right and switch on **Help a slow computer**. Nothing moves any more, and the film is easier to play. Only you see the difference. |
 | Somebody lost connection | The film stops for everyone after about 13 seconds. Wait for them, or watch without them. |
-| Anything else | Click "Open log folder" on the problem screen and [tell us](../../issues). The log contains names, the room and chat: look before you share it. |
+| Anything else | Click the gear, then **Save a report**, and [send it to us](../../issues). It lies in your downloads and contains no names, no room, no chat and no titles. |
 
 **Good to know:** anybody who knows the name of your room can come in. "New room" makes one that nobody guesses.
+
+**Is "One more?" really secret?** Sofa never shows and never saves who picked what. But when there are only two of you, it is easy
+to guess. And the answers go through the server where you all meet, like the chat.
 
 **New versions:** when Sofa starts, it asks GitHub whether there is a newer one and tells you. It sends nothing about you or
 your videos. Best is when all of you have the same version: who has an older one gets a small "Older Sofa" under the name.
@@ -149,7 +163,7 @@ npm run test:installed # two packed apps in one room. Windows only
 
 [bridge/PROTOCOL.md](bridge/PROTOCOL.md) explains how the app talks to the bridge.
 
-**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.2.0`. GitHub builds the
+**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.3.0`. GitHub builds the
 files for Windows and Linux and prepares a draft under "Releases". Look at it and press "Publish release".
 
 ## Licence

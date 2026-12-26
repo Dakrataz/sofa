@@ -35,7 +35,8 @@ export async function readVideo(path: string): Promise<MyVideo | 'unreadable' | 
     fileName,
     duration: Number(duration) || 0,
     place: null,
-    video: {
+    next: null,
+    video: () => ({
       title: name.title,
       episode: episodeText(name),
       details: texts.details({
@@ -43,6 +44,6 @@ export async function readVideo(path: string): Promise<MyVideo | 'unreadable' | 
         hdr: gamma === 'pq' || gamma === 'hlg',
         time: clock(Number(duration)),
       }),
-    },
+    }),
   }
 }

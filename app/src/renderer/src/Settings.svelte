@@ -1,8 +1,16 @@
 <script lang="ts">
-  import { texts } from '../../shared/texts.ts'
+  import { LANGUAGES } from '../../shared/texts.ts'
+  import type { Language } from '../../shared/types.ts'
+  import Report from './Report.svelte'
+  import { words } from './words.svelte.ts'
 
-  let { light, onlight }: { light: boolean; onlight: (on: boolean) => void } = $props()
-  const t = texts.settings
+  interface Props {
+    light: boolean
+    onlight: (on: boolean) => void
+    onlanguage: (language: Language) => void
+  }
+  let { light, onlight, onlanguage }: Props = $props()
+  const t = $derived(words.texts.settings)
 </script>
 
 <button type="button" class="gear" popovertarget="settings" aria-label={t.label}>
@@ -33,6 +41,15 @@
       onchange={(e) => onlight(e.currentTarget.checked)}
     />
   </label>
+  <div class="row" role="group" aria-labelledby="language">
+    <span id="language" class="what">{t.language}</span>
+    <div class="choice">
+      {#each LANGUAGES as [language, name] (language)}
+        <button type="button" lang={language} aria-pressed={words.language === language} onclick={() => onlanguage(language)}>{name}</button>
+      {/each}
+    </div>
+  </div>
+  <div class="row"><Report /></div>
 </div>
 
 <style>
@@ -69,6 +86,32 @@
     gap: 18px;
     padding: 18px 20px;
     cursor: pointer;
+  }
+  .row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 20px 18px;
+    border-top: 2px solid var(--peach);
+  }
+  .choice {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .choice button {
+    min-height: 44px;
+    padding: 0 18px;
+    border: 2px solid var(--plum);
+    border-radius: 22px;
+    background: #fff;
+    color: var(--ink);
+    font-weight: 800;
+  }
+  .choice [aria-pressed='true'] {
+    border-color: var(--plum);
+    background: var(--plum);
+    color: #fff;
   }
   .words {
     flex: 1;

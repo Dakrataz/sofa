@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { texts } from '../../shared/texts.ts'
+  import { words } from './words.svelte.ts'
 
   let { theme, disabled, onpick }: { theme: number; disabled: boolean; onpick: (theme: number) => void } = $props()
-  const t = texts.themes
+  const t = $derived(words.texts.themes)
 </script>
 
 <div role="group" aria-label={t.label}>
-  {#each t.names as name, i (name)}
+  {#each t.names as name, i (i)}
     <button type="button" aria-label={name} aria-pressed={theme === i} {disabled} onclick={() => onpick(i)}>
       <svg aria-hidden="true" viewBox="0 0 44 44" width="44" height="44">
         {#if i === 0}

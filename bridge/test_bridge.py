@@ -23,11 +23,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 18999
 
 
+LOGS = []
+
+
 class Viewer:
     def __init__(self, name, a, tmp, **other):
         """`other` replaces the host, mpv or video, to see what happens when something is wrong."""
         self.name, self.events, self.cond = name, [], threading.Condition()
         self.log = open(os.path.join(tmp, name + ".log"), "w", encoding="utf-8")
+        LOGS.append(self.log)
         self.p = subprocess.Popen(
             [*([a.bridge] if a.bridge else [sys.executable, os.path.join(HERE, "sofa_bridge.py")]), "--syncplay", a.syncplay,
              "--config-dir", os.path.join(tmp, name), "--host", other.get("host", "127.0.0.1:%d" % PORT), "--name", name,
@@ -179,6 +183,7 @@ def main():
         from winjob import end_together
         end_together()
     tmp = tempfile.mkdtemp(prefix="sofa-test-")
+    passed = False
     print("logs:", tmp)
     server = subprocess.Popen([sys.executable, os.path.join(a.syncplay, "syncplayServer.py"), "--port", str(PORT), "--ipv4-only"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -398,10 +403,16 @@ def main():
         assert not wrong, wrong[0]
         ok("no player, no film, broken film, no server, no internet: each has its own clear code")
         print("ALL PASSED")
+        passed = True
     finally:
         for v in viewers:
             stop(v)
         server.kill()
+        if passed:    # the logs only matter when something went wrong
+            time.sleep(1)
+            for log in LOGS:
+                log.close()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

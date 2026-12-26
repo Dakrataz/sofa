@@ -338,6 +338,15 @@ local function card(S, act, side)
   build(y, true)
 end
 
+local function skip_button(S, act)
+  local text = S.skip.kind == 'opening' and S.app.words.skipOpening or S.app.words.skipEnding
+  local w = pen.width(text, 18, pen.BOLD) + 52
+  local x, y = EDGE, H - BAR - 14 - 52
+  local on = hit(S, 'skip', x, y, w, 52, 26, act.skip)
+  pen.frame(x, y, w, 52, 26, on and 'FFE3D3' or art.white, art.plum, 2)
+  pen.text(text, x + w / 2, y + 26, 18, art.ink, 5, pen.BOLD)
+end
+
 -- The same card, out of the way: people also stop a film to look at the picture
 local function label(text, icon)
   local w = pen.width(text, 16, pen.BOLD) + (icon and 60 or 36)
@@ -367,6 +376,7 @@ function screen.draw(S, width, height, act)
     chat(S, act, awake)
     side = 300
   end
+  if S.skip and not full then skip_button(S, act) end
   if full then card(S, act, side) elseif app.card and not awake then label(app.card.title, art.icons.pause) end
   if S.now < (S.volume_until or 0) then label(string.format(app.words.volume, math.floor((S.volume or 0) + 0.5))) end
   if bubble then bubble() end

@@ -1,5 +1,5 @@
 /** Carries out what room.ts decides: bridge, timers, windows. */
-import type { AppState, Languages, ProblemCode, Profile } from '../shared/types.ts'
+import type { AppState, Language, Languages, ProblemCode, Profile } from '../shared/types.ts'
 import type { Bridge } from './bridge.ts'
 import { filmView, type Setup } from './film-view.ts'
 import type { BridgeEvent } from './protocol.ts'
@@ -16,6 +16,10 @@ export interface World {
   rememberPlace(film: MyVideo): void
   rememberLanguages(languages: Languages): void
   rememberProfile(profile: Profile): void
+  /** the file with the next episode in the same folder, or null */
+  findNext(film: MyVideo): Promise<string | null>
+  /** as if somebody had picked it */
+  openFilm(path: string): void
   /** seconds since somebody used mouse or keys, in any window */
   idle(): number
   /** after how many of these seconds somebody is asleep */
@@ -56,6 +60,11 @@ export class Runner {
 
   get hasVideo(): boolean {
     return this.#state.mine !== null
+  }
+
+  /** what somebody chose here, or null for the one of the computer */
+  get language(): Language | null {
+    return this.#state.profile.language
   }
 
   get light(): boolean {
@@ -152,6 +161,14 @@ export class Runner {
         return
       case 'rememberProfile':
         this.#world.rememberProfile(this.#state.profile)
+        return
+      case 'lookForNext': {
+        const { mine } = this.#state
+        if (mine) void this.#world.findNext(mine).then((next) => this.handle({ type: 'next', of: mine.path, next }))
+        return
+      }
+      case 'openNext':
+        if (this.#state.mine?.next) this.#world.openFilm(this.#state.mine.next)
         return
       case 'calm': {
         const { n, ms } = effect

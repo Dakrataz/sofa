@@ -13,11 +13,14 @@ import {
   REASONS,
   THEME_COUNT,
   WEAR_COUNT,
+  WISHES,
   type AppState,
   type ChatLine,
   type FilmState,
+  type Language,
   type Languages,
   type MainButton,
+  type More,
   type Person,
   type Phase,
   type Pose,
@@ -26,12 +29,17 @@ import {
   type Reason,
   type Tone,
   type Video,
+  type Wish,
 } from '../shared/types.ts'
 import type { BridgeCommand, BridgeEvent, BridgeUser } from './protocol.ts'
 
 /** My video. The window only ever gets `video`. */
+/** Said when it is shown, because the language can change in between. */
+type Sentence = () => string
+
 export interface MyVideo {
-  video: Video
+  /** read again when the language changes */
+  video: () => Video
   /** to compare it with the others */
   fileName: string
   path: string
@@ -39,6 +47,8 @@ export interface MyVideo {
   duration: number
   /** where we stopped last time */
   place: number | null
+  /** the file with the next episode, if I have it */
+  next: string | null
 }
 
 /** What a friend's app tells about them. The server may rename "Alex" to "Alex_", so the name comes along. */
@@ -52,8 +62,24 @@ interface Friend {
   session: string
   /** of their Sofa. Empty for 0.1.0, which does not tell */
   version: string
+  /** After episode 4, this is 5 for somebody who has the next one, and -5 for somebody who does not. Otherwise 0. */
+  next: number
   /** who came later has a higher number */
   n: number
+}
+
+/** After an episode: "One more?" */
+interface Round {
+  /** the number of the one that would come next */
+  episode: number
+  /** what I picked */
+  mine: Wish | null
+  /** What everybody picked, by their name on the server, and my own under ME. This never leaves room.ts. */
+  wishes: Record<string, Wish>
+  /** Do I sleep, as far as the others know? Like the answers, this counts from when the server passed it on. */
+  asleep: boolean
+  /** everybody has answered, but I don't have the file yet */
+  finding: boolean
 }
 
 /** Somebody who is not there any more. "back": they are, but the film is still stopped because of them. */
@@ -89,7 +115,7 @@ export interface RoomState {
   count: number
   /** I pressed start, so my app sends "play" at zero */
   starter: boolean
-  note: string | null
+  note: Sentence | null
   problem: ProblemCode | null
   /** film windows that ended before they were ready, one after the other */
   failedStarts: number
@@ -108,6 +134,11 @@ export interface RoomState {
   moods: Record<string, { pose: Pose; n: number }>
   /** names the server had for me before my connection dropped. It takes a while to notice that they are nobody. */
   oldNames: string[]
+  round: Round | null
+  /** I said "one more", so I am ready as soon as that film is there */
+  keen: boolean
+  /** what the note says while the next film loads, and after it */
+  later: Sentence | null
   /** the server has told us where the room is */
   roomKnown: boolean
   /** this film was already taken to where we stopped last time, or did not need it */
@@ -115,7 +146,7 @@ export interface RoomState {
 
   // --- on top of the film ---
   /** why the film is stopped. Null while nobody stopped it, such as right before the start. */
-  stop: { by: string | null; me: boolean; reason: Reason | null; welcome: boolean } | null
+  stop: { by: string | null; me: boolean; reason: Reason | null; welcome: boolean; /** and we went back a little */ rewound?: true } | null
   /** A reason is faster than the pause it belongs to. */
   early: { by: string; reason: Reason } | null
   gone: Gone[]
@@ -145,7 +176,13 @@ export type Input =
   /** 1 to 5, on the sofa. On top of the film the script reports it, see `onFilm`. */
   | { type: 'react'; kind: number }
   | { type: 'theme'; theme: number }
+  | { type: 'wish'; wish: Wish }
+  /** what the folder of the film `of` says about the next episode */
+  | { type: 'next'; of: string; next: string | null }
+  /** somebody picked the next episode by hand. `episode` is what its name says */
+  | { type: 'found'; next: string; episode: number | null }
   | { type: 'light'; on: boolean }
+  | { type: 'language'; language: Language }
   | { type: 'asleep'; asleep: boolean }
   /** the mood with this number is over */
   | { type: 'calm'; n: number }
@@ -170,6 +207,8 @@ export type Effect =
   | { do: 'rememberPlace' }
   | { do: 'rememberProfile' }
   | { do: 'rememberLanguages' }
+  | { do: 'lookForNext' }
+  | { do: 'openNext' }
   /** find out whether it is the internet or the server, then report a problem */
   | { do: 'diagnose' }
   | { do: 'timer'; timer: Timer; ms: number }
@@ -187,6 +226,11 @@ export const MOOD_TIME = 4_000
 const TURN_MAX = 9_999
 const ME = ''
 const CHAT_LINES = 4
+/** "Wait, what happened?" */
+const BACK_AGAIN = 15
+const EPISODE_MAX = 9_999
+const OFFLINE: Sentence = () => texts.note.offline
+const RELOADING: Sentence = () => texts.note.reloading
 const CHAT_MAX = 150
 
 export const emptyRoom = (profile: Profile): RoomState => ({
@@ -213,6 +257,9 @@ export const emptyRoom = (profile: Profile): RoomState => ({
   decor: { theme: profile.theme, turn: 0, by: '' },
   moods: {},
   oldNames: [],
+  round: null,
+  keen: false,
+  later: null,
   roomKnown: false,
   carriedOn: false,
   stop: null,
@@ -239,16 +286,17 @@ const outside = (s: RoomState, profile = s.profile): RoomState => ({
 
 const send = (command: BridgeCommand): Effect => ({ do: 'send', command })
 
-/** Who I am and which room I see, for the other apps. 0.1.0 reads the first four and ignores the rest. */
+/** Who I am and which room I see, for the other apps. 0.1.0 reads the first four, 0.2.0 all but the last. */
 const introduce = (s: RoomState): Effect => {
   const { name, look, wears } = s.profile
   const { theme, turn, by } = s.decor
-  return send({ cmd: 'signal', kind: 'look', data: [name, look, s.phase === 'film' ? 1 : 0, s.session, s.version, wears, s.asleep ? 1 : 0, theme, turn, by] })
+  const next = s.round && !s.round.finding ? [s.mine?.next ? s.round.episode : -s.round.episode] : []
+  return send({ cmd: 'signal', kind: 'look', data: [name, look, s.phase === 'film' ? 1 : 0, s.session, s.version, wears, s.asleep ? 1 : 0, theme, turn, by, ...next] })
 }
 
 export const seated = (s: RoomState): boolean => s.phase === 'waiting' || s.phase === 'counting' || s.phase === 'film'
 
-function say(s: RoomState, note: string): Step {
+function say(s: RoomState, note: Sentence): Step {
   return [{ ...s, note }, [{ do: 'timer', timer: 'noteTimeout', ms: NOTE_TIME }]]
 }
 
@@ -259,6 +307,12 @@ function move(s: RoomState, who: string, pose: Pose): Step {
 }
 
 export function step(s: RoomState, input: Input): Step {
+  const [next, effects] = happen(s, input)
+  const [settled, more] = settleRound(next)
+  return [settled, more.length > 0 ? [...effects, ...more] : effects]
+}
+
+function happen(s: RoomState, input: Input): Step {
   switch (input.type) {
     case 'seat':
       return [
@@ -285,7 +339,8 @@ export function step(s: RoomState, input: Input): Step {
       return onNewVideo(s, input.mine)
 
     case 'badVideo':
-      return s.phase === 'waiting' ? say(s, texts.start.hint.unreadable) : [s, []]
+      // Whatever they pick instead is a new decision
+      return s.phase === 'waiting' ? say({ ...s, keen: false, later: null }, () => texts.start.hint.unreadable) : [s, []]
 
     case 'react':
       return canReact(s) && isReaction(input.kind) ? [s, [send({ cmd: 'signal', kind: 'react', data: input.kind })]] : [s, []]
@@ -297,8 +352,33 @@ export function step(s: RoomState, input: Input): Step {
       return [next, [...(s.online ? [introduce(next)] : []), { do: 'rememberProfile' }]]
     }
 
+    case 'wish': {
+      if (!s.round || s.round.finding || !s.online || s.phase !== 'waiting') return [s, []]
+      const next = { ...s, round: { ...s.round, mine: input.wish } }
+      return [next, tellWish(next)]
+    }
+
+    case 'next': {
+      if (!s.mine || s.mine.path !== input.of || s.mine.next === input.next) return [s, []]
+      const next = { ...s, mine: { ...s.mine, next: input.next } }
+      return [next, s.round && s.online ? [introduce(next)] : []]
+    }
+
+    case 'found': {
+      if (!s.round || !s.mine || s.phase !== 'waiting') return [s, []]
+      if (input.episode !== null && input.episode !== s.round.episode) {
+        const [has, wanted] = [input.episode, s.round.episode]
+        return say(s, () => texts.more.wrong(has, wanted))
+      }
+      const next = { ...s, mine: { ...s.mine, next: input.next } }
+      return s.round.finding ? [{ ...next, round: null }, [{ do: 'openNext' }]] : [next, s.online ? [introduce(next)] : []]
+    }
+
     case 'light':
       return input.on === s.profile.light ? [s, []] : [{ ...s, profile: { ...s.profile, light: input.on } }, [{ do: 'rememberProfile' }]]
+
+    case 'language':
+      return [{ ...s, profile: { ...s.profile, language: input.language } }, [{ do: 'rememberProfile' }]]
 
     case 'asleep': {
       if (s.phase !== 'waiting' || input.asleep === s.asleep) return [s, []]
@@ -351,21 +431,23 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
         if (!seated(s)) return [s, []]
         const phase = s.phase === 'counting' ? 'waiting' : s.phase
         return [
-          { ...s, online: false, phase, count: 0, note: texts.note.offline, stop: null, early: null, gone: [], asking: false, waiting: false },
+          { ...s, online: false, phase, count: 0, note: OFFLINE, stop: null, early: null, gone: [], asking: false, waiting: false },
           [{ do: 'cancel', timer: 'countdown' }, { do: 'cancel', timer: 'noteTimeout' }],
         ]
       }
       const phase = s.phase === 'seating' ? 'waiting' : s.phase
-      const note = s.note === texts.note.offline ? null : s.note
+      const note = s.note === OFFLINE ? null : s.note
       const there: RoomState = { ...s, online: true, phase, note, stop: s.phase === 'film' ? { by: null, me: false, reason: null, welcome: true } : null }
       const [next, waving] = s.phase === 'seating' ? move(there, ME, 'wave') : [there, []]
       const effects: Effect[] = [{ do: 'cancel', timer: 'seatTimeout' }, introduce(next), ...waving]
-      if (s.wantsReady) effects.push(send({ cmd: 'ready', value: true }))
-      return [next, effects]
+      if (s.wantsReady && !s.keen) effects.push(send({ cmd: 'ready', value: true }))
+      return [next, [...effects, ...tellWish(next)]]
     }
 
-    case 'player_ready':
-      return carryOn({ ...s, playerReady: true, failedStarts: 0, note: s.note === texts.note.reloading ? null : s.note })
+    case 'player_ready': {
+      const [next, effects] = carryOn({ ...s, playerReady: true, failedStarts: 0, keen: false, note: s.note === RELOADING ? null : s.note })
+      return [next, s.keen && s.wantsReady ? [...effects, send({ cmd: 'ready', value: true })] : effects]
+    }
 
     case 'users': {
       const before = new Set(s.users.map((u) => u.name))
@@ -411,11 +493,14 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
 
     case 'jump': {
       if (s.phase !== 'film' || e.by === null) return [s, []]
+      const rewound = s.stop?.reason === 'what' && s.stop.by === e.by && e.position < s.position
+      const stop: RoomState['stop'] = s.stop && rewound ? { ...s.stop, rewound } : s.stop
       const line = texts.film.jumped(clock(e.position))
       const last = s.chat[s.chat.length - 1]
       // Ten times "+10" is one jump
-      const chat = last && last.who === nameOf(s, e.by, e.me) && last.text.startsWith(texts.film.jumped('')) ? s.chat.slice(0, -1) : s.chat
-      return [write({ ...s, chat }, e.by, e.me, line), []]
+      const chat = last?.jump && last.who === nameOf(s, e.by, e.me) ? s.chat.slice(0, -1) : s.chat
+      const next = write({ ...s, chat, stop }, e.by, e.me, line)
+      return [{ ...next, chat: next.chat.map((l) => (l.n === next.n ? { ...l, jump: true } : l)) }, []]
     }
 
     case 'chat':
@@ -428,7 +513,7 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
       if (s.phase !== 'film') return [s, []]
       // The room goes back to the beginning, or the next episode would open at the end. But pause first: Syncplay
       // sends "playing" or "paused" along with a jump, and the film would go on from there, out of sight.
-      const [next, effects] = backToTheSofa({ ...s, ending: s.paused ? 'no' : 'lead' }, texts.note.ended)
+      const [next, effects] = backToTheSofa(ask({ ...s, ending: s.paused ? 'no' : 'lead' }), () => texts.note.ended)
       const rewind: Effect[] = s.paused ? [send({ cmd: 'seek', position: 0 })] : [send({ cmd: 'pause' })]
       return [forgetPlace({ ...next, position: 0 }), [send({ cmd: 'signal', kind: 'ended' }), ...rewind, ...effects, { do: 'rememberPlace' }]]
     }
@@ -452,10 +537,10 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
         const how = returned ? 'back' : e.reason
         const gone: Gone = { id: e.name, name, look: friend?.look ?? 1, wears: friend?.wears ?? 0, session: friend?.session ?? '', how }
         const told: RoomState = { ...next, gone: [...s.gone.filter((g) => g.id !== e.name && !same(g, gone)), gone], asking: true, waiting: false, stop: null }
-        return returned ? [told, []] : say(told, e.reason === 'left' ? texts.note.left(name) : texts.note.lost(name))
+        return returned ? [told, []] : say(told, () => (e.reason === 'left' ? texts.note.left(name) : texts.note.lost(name)))
       }
       if (returned) return [next, []]
-      return seated(s) ? say(next, e.reason === 'left' ? texts.note.left(name) : texts.note.lost(name)) : [next, []]
+      return seated(s) ? say(next, () => (e.reason === 'left' ? texts.note.left(name) : texts.note.lost(name))) : [next, []]
     }
 
     case 'error':
@@ -470,8 +555,9 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
 }
 
 function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: unknown): Step {
+  if (kind === 'look' && me && s.round && Array.isArray(data)) return [{ ...s, round: { ...s.round, asleep: data[6] === 1 } }, []]
   if (kind === 'look' && !me && Array.isArray(data)) {
-    const [name, look, watching, session, version, wears, asleep, theme, turn, by] = data as unknown[]
+    const [name, look, watching, session, version, wears, asleep, theme, turn, by, more] = data as unknown[]
     if (typeof name !== 'string' || !name.trim() || typeof look !== 'number') return [s, []]
     const known = s.friends[from]
     const friend: Friend = {
@@ -482,14 +568,17 @@ function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: u
       watching: watching === 1,
       session: typeof session === 'string' ? session.slice(0, 12) : '',
       version: tidyVersion(version),
+      next: typeof more === 'number' && isBelow(EPISODE_MAX + 1, Math.abs(more)) ? more : 0,
       n: known?.n ?? s.n,
     }
     const theirs: Decor | null = isBelow(THEME_COUNT, theme) && isBelow(TURN_MAX + 1, turn) && typeof by === 'string' ? { theme, turn, by: by.slice(0, 12) } : null
     const next: RoomState = { ...s, n: s.n + 1, friends: { ...s.friends, [from]: friend }, decor: theirs && isNewerDecor(theirs, s.decor) ? theirs : s.decor }
     if (s.phase !== 'film') {
-      if (s.moods[from]?.pose !== 'wave' || !isBack(next, from)) return [next, []]
+      // They were not asked yet when I answered
+      const again = friend.next !== 0 && !known?.next ? tellWish(next) : []
+      if (s.moods[from]?.pose !== 'wave' || !isBack(next, from)) return [next, again]
       const { [from]: _, ...moods } = s.moods // only the connection was gone for a moment
-      return [{ ...next, moods }, []]
+      return [{ ...next, moods }, again]
     }
     const was = s.gone.find((g) => same(g, friend))
     if (was) {
@@ -506,6 +595,10 @@ function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: u
     const pose = POSES[POSES.length - 1 - REACTION_COUNT + data]
     return s.phase === 'waiting' && pose ? move(s, me ? ME : from, pose) : [s, []]
   }
+  if (kind === 'vote' && s.round && !s.round.finding && Array.isArray(data) && data[0] === s.round.episode) {
+    const wish = isBelow(WISHES.length, data[1]) ? WISHES[data[1]] : undefined
+    return wish ? [{ ...s, round: { ...s.round, wishes: { ...s.round.wishes, [me ? ME : from]: wish } } }, []] : [s, []]
+  }
   if (kind === 'reason' && s.phase === 'film') {
     const reason = data === 'sofa' ? data : REASONS.find((known) => known === data)
     if (!reason) return [s, []]
@@ -520,7 +613,7 @@ function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: u
     ]
   }
   if (kind === 'ended' && !me && s.phase === 'film') {
-    const [next, effects] = backToTheSofa({ ...s, position: 0, ending: s.paused ? 'no' : 'follow' }, texts.note.ended)
+    const [next, effects] = backToTheSofa(ask({ ...s, position: 0, ending: s.paused ? 'no' : 'follow' }), () => texts.note.ended)
     return [forgetPlace(next), [...effects, { do: 'rememberPlace' }]]
   }
   return [s, []]
@@ -532,7 +625,7 @@ function onPress(s: RoomState, button: MainButton): Step {
     case 'ready':
       return [{ ...s, wantsReady: true }, [send({ cmd: 'ready', value: true })]]
     case 'undo':
-      return s.phase === 'waiting' ? [{ ...s, wantsReady: false }, [send({ cmd: 'ready', value: false })]] : [s, []]
+      return s.phase === 'waiting' ? [{ ...s, wantsReady: false, keen: false }, [send({ cmd: 'ready', value: false })]] : [s, []]
     case 'start':
       return canStart(s) && missing(s).length === 0 ? [s, [send({ cmd: 'signal', kind: 'count' })]] : [s, []]
     case 'join': {
@@ -547,7 +640,7 @@ function onPress(s: RoomState, button: MainButton): Step {
 }
 
 function openFilm(s: RoomState): Step {
-  const next: RoomState = { ...s, phase: 'film', count: 0, note: null, ...nobodyStopped, gone: [], pop: null, asleep: false, moods: {}, expected: s.users.filter((u) => !u.me && u.ready).map((u) => u.name) }
+  const next: RoomState = { ...s, phase: 'film', count: 0, note: null, ...nobodyStopped, gone: [], pop: null, asleep: false, moods: {}, round: null, keen: false, later: null, expected: s.users.filter((u) => !u.me && u.ready).map((u) => u.name) }
   const effects: Effect[] = [{ do: 'cancel', timer: 'countdown' }, { do: 'showFilm' }]
   if (s.starter) effects.push(send({ cmd: 'play' }))
   return [next, [...effects, introduce(next)]]
@@ -569,10 +662,12 @@ function onFilm(s: RoomState, action: string, data: unknown): Step {
   if (action === 'back') {
     // Everybody has stopped already, or stops now
     const pause: Effect[] = s.paused ? [] : [send({ cmd: 'signal', kind: 'reason', data: 'sofa' }), send({ cmd: 'pause' })]
-    const [next, effects] = backToTheSofa(s, texts.note.closed)
+    const [next, effects] = backToTheSofa(inTheCredits(s) ? ask(s) : s, () => texts.note.closed)
     return [next, [...pause, ...effects]]
   }
   if (!s.online) return [s, []]
+  // "Skip the ending", and nothing comes after it
+  if (action === 'finish') return onBridge(s, { event: 'ended' })
   if (action === 'react' && typeof data === 'number') return [s, [send({ cmd: 'signal', kind: 'react', data })]]
   if (action === 'chat' && typeof data === 'string' && data.trim()) {
     return [s, [send({ cmd: 'chat', text: [...data.trim()].slice(0, CHAT_MAX).join('') })]]
@@ -580,7 +675,11 @@ function onFilm(s: RoomState, action: string, data: unknown): Step {
   if (action === 'card') {
     if (data === 'carry_on' || data === 'without') return s.paused ? [s, [send({ cmd: 'play' })]] : [s, []]
     if (data === 'wait') return [{ ...s, waiting: true }, []]
-    if (s.stop?.me && REASONS.some((reason) => reason === data)) return [s, [send({ cmd: 'signal', kind: 'reason', data })]]
+    if (s.stop?.me && REASONS.some((reason) => reason === data)) {
+      const why = send({ cmd: 'signal', kind: 'reason', data })
+      if (data !== 'what' || s.stop.rewound) return [s, [why]]
+      return [{ ...s, stop: { ...s.stop, rewound: true } }, [why, send({ cmd: 'seek', position: Math.max(0, s.position - BACK_AGAIN) })]]
+    }
   }
   return [s, []]
 }
@@ -615,6 +714,9 @@ function placeAt(position: number, duration: number): number | null {
   const credits = Math.min(600, duration * 0.08)
   return position < 30 || (duration > 0 && position > duration - credits) ? null : Math.floor(position)
 }
+
+/** Who goes back to the sofa now has seen the episode. */
+const inTheCredits = (s: RoomState): boolean => s.position >= 30 && s.mine !== null && placeAt(s.position, s.mine.duration) === null
 
 const forgetPlace = (s: RoomState): RoomState => (s.mine ? { ...s, mine: { ...s.mine, place: null } } : s)
 
@@ -661,10 +763,79 @@ function carryOn(s: RoomState): Step {
   return [{ ...next, position: place }, [send({ cmd: 'seek', position: place })]]
 }
 
+// --- one more? ----------------------------------------------------------------
+
+/** The episode is over. Films without a number have no next one. */
+function ask(s: RoomState): RoomState {
+  const episode = s.mine ? readFilmName(s.mine.fileName).episode : null
+  if (episode === null || episode >= EPISODE_MAX) return s
+  return { ...s, round: { episode: episode + 1, mine: null, wishes: {}, asleep: false, finding: false } }
+}
+
+/** Only for the apps. No screen and no log ever shows who said what. */
+const tellWish = ({ round }: RoomState): Effect[] =>
+  round?.mine && !round.finding ? [send({ cmd: 'signal', kind: 'vote', data: [round.episode, WISHES.indexOf(round.mine)] })] : []
+
+/** Friends who are asked the same. Not the ones with an older Sofa, and nobody who came later. */
+const asked = (s: RoomState, round: Round): BridgeUser[] =>
+  present(s).filter((u) => !u.me && Math.abs(s.friends[u.name]?.next ?? 0) === round.episode)
+
+const nextText = (s: RoomState, round: Round): string =>
+  episodeText({ title: '', season: s.mine ? readFilmName(s.mine.fileName).season : null, episode: round.episode }) ?? ''
+
+/**
+ * Once everybody who is awake has answered, the quietest wish counts. All apps get the answers in the same order from
+ * the server, so all of them come to the same result.
+ */
+function settleRound(s: RoomState): Step {
+  const { round, mine } = s
+  if (!round || round.finding || !mine || s.phase !== 'waiting' || !s.online || filmIsOn(s)) return [s, []]
+  const people = [{ id: ME, asleep: round.asleep }, ...asked(s, round).map((u) => ({ id: u.name, asleep: isAsleep(s, u) }))]
+  if (people.some(({ id, asleep }) => !asleep && !round.wishes[id])) return [s, []]
+  const wishes = people.flatMap(({ id }) => round.wishes[id] ?? [])
+  const result = WISHES.findLast((wish) => wishes.includes(wish))
+  if (!result) return [s, []]
+
+  const quiet: Effect = { do: 'cancel', timer: 'noteTimeout' }
+  if (result === 'enough') {
+    const next = { ...s, round: null, note: () => texts.more.enough }
+    return [next, [quiet, introduce(next)]]
+  }
+  const note: Sentence = () => (result === 'more' ? texts.more.next(nextText(s, round)) : texts.more.pause)
+  const next: RoomState = {
+    ...s,
+    note,
+    later: note,
+    keen: result === 'more' && round.mine === 'more',
+    round: mine.next ? null : { ...round, finding: true },
+  }
+  return [next, [quiet, introduce(next), ...(mine.next ? [{ do: 'openNext' } as const] : [])]]
+}
+
+function moreOf(s: RoomState): More | null {
+  const { round, mine } = s
+  if (!round || !mine || s.phase !== 'waiting' || filmIsOn(s)) return null
+  const t = texts.more
+  const episode = nextText(s, round)
+  const friends = asked(s, round)
+  if (round.finding) return { title: t.title, text: t.notHere(episode), hint: '', answers: [], find: true, enabled: true }
+  const lacking = friends.filter((u) => (s.friends[u.name]?.next ?? 0) < 0).map((u) => s.friends[u.name]?.name ?? u.name)
+  // The last episode, or nobody has more of them
+  if (!mine.next && lacking.length === friends.length) return null
+  return {
+    title: t.title,
+    text: [mine.next ? t.ready(episode) : t.notHere(episode), ...(lacking.length > 0 ? [t.missing(lacking)] : [])].join(' '),
+    hint: friends.length === 0 ? '' : round.mine ? t.waiting : t.secret,
+    answers: WISHES.map((wish) => ({ wish, label: t.answers[wish], on: round.mine === wish })),
+    find: !mine.next,
+    enabled: s.online,
+  }
+}
+
 const canStartOver = (s: RoomState): boolean =>
   s.phase === 'waiting' && s.online && s.playerReady && s.position >= 5 && s.ending === 'no' && !filmIsOn(s)
 
-function backToTheSofa(s: RoomState, note: string): Step {
+function backToTheSofa(s: RoomState, note: Sentence): Step {
   const [next, effects] = say({ ...s, phase: 'waiting', wantsReady: false, starter: false, ...nobodyStopped, gone: [] }, note)
   return [
     next,
@@ -674,6 +845,7 @@ function backToTheSofa(s: RoomState, note: string): Step {
       introduce(next),
       { do: 'focusApp' },
       ...effects,
+      ...(next.round ? [{ do: 'lookForNext' } as const] : []),
     ],
   ]
 }
@@ -706,8 +878,8 @@ function onBridgeEnded(s: RoomState): Step {
   }
   const effects: Effect[] = [{ do: 'cancel', timer: 'countdown' }, { do: 'startBridge' }]
   if (!watched) return [next, effects]
-  const [told, more] = say(next, texts.note.closed)
-  return [told, [...effects, { do: 'focusApp' }, ...more]]
+  const [told, more] = say(inTheCredits(s) ? ask(next) : next, () => texts.note.closed)
+  return [told, [...effects, { do: 'focusApp' }, ...more, ...(told.round ? [{ do: 'lookForNext' } as const] : [])]]
 }
 
 function onNewVideo(s: RoomState, mine: MyVideo): Step {
@@ -718,14 +890,19 @@ function onNewVideo(s: RoomState, mine: MyVideo): Step {
   const otherFilm = !before || before.title !== now.title || before.season !== now.season || before.episode !== now.episode
   // Never pull friends back to the beginning: not when they watch, and not when they have this film open already
   const fromStart = otherFilm && !filmIsOn(s) && !othersHave(s, mine.fileName)
+  // Somebody who still looked for the next episode may have picked something else in the end
+  const agreed = !s.round || now.episode === s.round.episode
   const next: RoomState = {
     ...s,
     mine,
-    wantsReady: false,
+    keen: s.keen && agreed,
+    wantsReady: s.keen && agreed,
+    round: null,
+    later: null,
     playerReady: false,
     position: fromStart ? 0 : s.position,
     problem: null,
-    note: texts.note.reloading,
+    note: (agreed && s.later) || RELOADING,
     noBridge: false,
     carriedOn: false,
     roomKnown: s.noBridge ? false : s.roomKnown,
@@ -852,7 +1029,7 @@ function subtitleOf(s: RoomState): string {
   if (filmIsOn(s)) return texts.room.running
   const episode = episodeText(readFilmName(s.mine.fileName))
   const place = s.position >= 5 && s.ending === 'no' ? texts.room.carriesOn(clock(s.position)) : null
-  const line = [episode, place].filter(Boolean).join(', ') || s.mine.video.details
+  const line = [episode, place].filter(Boolean).join(', ') || s.mine.video().details
   return line.charAt(0).toUpperCase() + line.slice(1)
 }
 
@@ -864,13 +1041,14 @@ export function view(s: RoomState): AppState {
     room: s.profile.room,
     theme: s.decor.theme,
     canReact: canReact(s),
-    video: s.mine?.video ?? null,
+    video: s.mine?.video() ?? null,
     subtitle: subtitleOf(s),
     people: seated(s) ? peopleOf(s) : [],
     button: buttonOf(s),
+    more: moreOf(s),
     startWithout: canStart(s) && names.length > 0 ? texts.room.startWithout(names) : null,
     count: s.count,
-    note: s.note,
+    note: s.note?.() ?? null,
     problem: s.problem,
     canStartOver: canStartOver(s),
   }

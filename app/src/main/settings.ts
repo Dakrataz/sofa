@@ -2,6 +2,8 @@
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { app } from 'electron'
+import { languageOf } from '../shared/texts.ts'
+import type { Language } from '../shared/types.ts'
 
 interface TestSettings {
   userData?: string
@@ -15,6 +17,7 @@ interface TestSettings {
   mpvArgs?: string[]
   /** seconds without mouse and keys */
   sleepAfter?: number
+  language?: Language
   /** who knows the newest version */
   newestSofa?: string
 }
@@ -22,7 +25,10 @@ interface TestSettings {
 export const testSettings: TestSettings =
   !app.isPackaged && process.env['SOFA_TEST'] ? (JSON.parse(process.env['SOFA_TEST']) as TestSettings) : {}
 
-if (testSettings.userData) app.setPath('userData', testSettings.userData)
+if (testSettings.userData) {
+  app.setPath('userData', testSettings.userData)
+  app.setPath('downloads', testSettings.userData)
+}
 
 /** The project folder, or in the installed app the folder with everything it brings along (see app/electron-builder.yml). */
 const project = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..')
@@ -33,6 +39,9 @@ export const knownHost = testSettings.knownHost ?? 'example.com'
 /** Only an installed Sofa asks for a newer one. */
 export const newestSofa =
   testSettings.newestSofa ?? (app.isPackaged ? 'https://api.github.com/repos/Dakrataz/sofa/releases/latest' : null)
+
+/** The language of the computer, or the closest one that Sofa speaks. Ask once Electron is ready. */
+export const language = (): Language => testSettings.language ?? languageOf(app.getPreferredSystemLanguages())
 
 export const sleepAfter = testSettings.sleepAfter ?? 180
 

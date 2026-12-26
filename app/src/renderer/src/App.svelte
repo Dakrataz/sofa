@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { texts } from '../../shared/texts.ts'
-  import type { AppState, Profile, VideoResult } from '../../shared/types.ts'
+  import type { AppState, Language, Profile, VideoResult } from '../../shared/types.ts'
   import Backdrop from './Backdrop.svelte'
   import Drawings from './Drawings.svelte'
   import { move } from './motion.ts'
@@ -12,6 +11,7 @@
   import ThemePicker from './ThemePicker.svelte'
   import Things from './Things.svelte'
   import WaitingRoom from './WaitingRoom.svelte'
+  import { words } from './words.svelte.ts'
 
   let app = $state.raw<AppState>()
   let profile = $state<Profile>()
@@ -33,9 +33,9 @@
   const seats = $derived.by((): Seat[] => {
     if (!app || !profile) return []
     if (inRoom) return app.people
-    const name = profile.name.trim() || texts.start.you
+    const name = profile.name.trim() || words.texts.start.you
     const { look, wears } = profile
-    return [{ id: 'me', name, look, wears, pose: 'sit', beat: 0, status: texts.start.thatIsYou, tone: 'plain', older: false }]
+    return [{ id: 'me', name, look, wears, pose: 'sit', beat: 0, status: words.texts.start.thatIsYou, tone: 'plain', older: false }]
   })
 
   onMount(() => {
@@ -81,6 +81,12 @@
     window.sofa.setLight(on)
   }
 
+  function setLanguage(language: Language): void {
+    if (profile) profile.language = language
+    words.say(language)
+    window.sofa.setLanguage(language)
+  }
+
   async function copy(): Promise<void> {
     await window.sofa.copyInvite()
     copied = true
@@ -96,18 +102,18 @@
   <div class={['room', { dark }]}>
     <Backdrop {theme} {dark} {still} top={headerHeight} />
     <header class={{ dark }} bind:offsetHeight={headerHeight}>
-      <div class="logo">{texts.app}</div>
+      <div class="logo">{words.texts.app}</div>
       <ThemePicker {theme} disabled={app.phase === 'seating'} onpick={pickTheme} />
       <div class="tools">
         {#if inRoom}
-          <button class="link" onclick={() => window.sofa.leave()}>{texts.room.leave}</button>
-          <div class="where" title={app.room}>{texts.room.label(app.room)}</div>
-          <button class="pill" onclick={copy}><span aria-live="polite">{copied ? texts.room.copied : texts.room.copy}</span></button>
+          <button class="link" onclick={() => window.sofa.leave()}>{words.texts.room.leave}</button>
+          <div class="where" title={app.room}>{words.texts.room.label(app.room)}</div>
+          <button class="pill" onclick={copy}><span aria-live="polite">{copied ? words.texts.room.copied : words.texts.room.copy}</span></button>
         {:else if newSofa}
-          <div class="where" role="status">{texts.start.newSofa(newSofa)}</div>
-          <button class="pill" onclick={() => window.sofa.openDownload()}>{texts.start.getIt}</button>
+          <div class="where" role="status">{words.texts.start.newSofa(newSofa)}</div>
+          <button class="pill" onclick={() => window.sofa.openDownload()}>{words.texts.start.getIt}</button>
         {/if}
-        <Settings {light} onlight={setLight} />
+        <Settings {light} onlight={setLight} onlanguage={setLanguage} />
       </div>
     </header>
 

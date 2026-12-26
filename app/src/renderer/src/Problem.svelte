@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { texts } from '../../shared/texts.ts'
   import type { ProblemCode } from '../../shared/types.ts'
+  import Report from './Report.svelte'
+  import { words } from './words.svelte.ts'
 
   interface Props {
     code: ProblemCode
@@ -8,7 +9,7 @@
   }
   let { code, onchoose }: Props = $props()
 
-  const t = texts.problem
+  const t = $derived(words.texts.problem)
   const linux = navigator.userAgent.includes('Linux')
   const title = $derived(t[code].title)
   const text = $derived(code === 'player_missing' && linux ? t.playerForLinux : t[code].text)
@@ -22,13 +23,14 @@
   <p id="what">{text}</p>
   <div class="buttons">
     {#if code === 'file_unreadable'}
-      <button class="big" bind:this={main} onclick={onchoose}>{texts.room.otherVideo}</button>
+      <button class="big" bind:this={main} onclick={onchoose}>{words.texts.room.otherVideo}</button>
     {:else}
       <button class="big" bind:this={main} onclick={() => window.sofa.retry()}>{t.retry}</button>
       <button class="link" onclick={() => window.sofa.dismiss()}>{t.back}</button>
     {/if}
     <button class="link" onclick={() => window.sofa.openLogFolder()}>{t.logs}</button>
   </div>
+  <div class="report"><Report /></div>
 </div>
 
 <style>
@@ -62,6 +64,13 @@
     align-items: center;
     gap: 12px 24px;
     margin-top: 10px;
+  }
+  .report {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0 10px;
   }
   .big {
     box-shadow: 0 5px 0 var(--yellow-dark);

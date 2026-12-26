@@ -1,10 +1,11 @@
-/** Every sentence people see. Short, friendly, simple English. German comes later, in this file only. */
-import type { MainButton, ProblemCode, Reason } from './types.ts'
+/** Every sentence people see. Short, friendly, simple English. The same in German is in texts.de.ts. */
+import { german } from './texts.de.ts'
+import type { Language, MainButton, ProblemCode, Reason, Wish } from './types.ts'
 
 const list = (names: string[]): string =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
-export const texts = {
+const english = {
   app: 'Sofa',
 
   start: {
@@ -46,6 +47,11 @@ export const texts = {
     label: 'Settings',
     light: 'Help a slow computer',
     lightHint: 'Nothing moves any more, and the film is easier to play. Only for you.',
+    language: 'Language',
+    report: 'Save a report',
+    reportHint: 'If something goes wrong. Without names, room, chat and films.',
+    reportSaved: 'Saved. It is in your downloads.',
+    reportFailed: 'That did not work. Please try again.',
   },
 
   /** in the order of the reactions */
@@ -96,6 +102,22 @@ export const texts = {
     notCopied: 'That did not work. Please try again.',
   },
 
+  /** After an episode */
+  more: {
+    title: 'One more?',
+    ready: (episode: string) => `${episode} is ready.`,
+    missing: (names: string[]) => `${list(names)} ${names.length > 1 ? "don't" : "doesn't"} have it yet.`,
+    notHere: (episode: string) => `${episode} is not in your folder.`,
+    find: 'Find it',
+    wrong: (has: number, wanted: number) => `That is episode ${has}. We need episode ${wanted}.`,
+    answers: { more: 'One more', break: 'Short break', enough: 'Enough for today' } satisfies Record<Wish, string>,
+    secret: 'Nobody sees what you pick.',
+    waiting: 'Waiting for the others. You can still change your mind.',
+    next: (episode: string) => `One more! Now comes ${episode.charAt(0).toLowerCase()}${episode.slice(1)}.`,
+    pause: 'Short break! Press "I am ready" when you are back.',
+    enough: 'Enough for today. Good night!',
+  },
+
   /** On top of the film. In `words`, %d is a number that the film window fills in. */
   film: {
     words: {
@@ -113,9 +135,12 @@ export const texts = {
       track: 'Track %d',
       signs: 'only signs',
       volume: 'Volume %d',
+      skipOpening: 'Skip the opening',
+      skipEnding: 'Skip the ending',
     },
     offline: 'Offline',
     stoppedAt: (time: string) => `The film is stopped for everyone at ${time}.`,
+    wentBack: (time: string) => `We went back a little. The film waits at ${time}.`,
     youPaused: 'You paused for everyone',
     paused: (name: string) => `${name} paused for everyone`,
     stopped: 'The film is stopped',
@@ -165,3 +190,21 @@ export const texts = {
   episode: (n: number) => `Episode ${n}`,
   seasonEpisode: (season: number, n: number) => `Season ${season}, episode ${n}`,
 }
+
+export type Texts = typeof english
+
+/** Read it when a sentence is needed, and don't keep a part of it at the top of a file: `speak` changes it at the start. */
+export let texts: Texts = english
+
+export function speak(language: Language): void {
+  texts = language === 'de' ? german : english
+}
+
+/** The computer's languages, the most important one first */
+/** Each one in its own language, so everybody finds theirs */
+export const LANGUAGES: readonly [Language, string][] = [
+  ['de', 'Deutsch'],
+  ['en', 'English'],
+]
+
+export const languageOf = (preferred: readonly string[]): Language => (/^de\b/i.test(preferred.find((name) => /^(?:de|en)\b/i.test(name)) ?? '') ? 'de' : 'en')

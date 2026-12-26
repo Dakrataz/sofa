@@ -1,11 +1,14 @@
+import { german } from '../../src/shared/texts.de.ts'
+import { speak } from '../../src/shared/texts.ts'
+import type { Language } from '../../src/shared/types.ts'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { BridgeCommand, BridgeEvent, BridgeUser } from '../../src/main/protocol.ts'
 import { filmView } from '../../src/main/film-view.ts'
 import { emptyRoom, step, view, type Effect, type Input, type MyVideo, type RoomState } from '../../src/main/room.ts'
 
 const FILE = 'Harbour of Paper Birds - 04.mkv'
-const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, duration: 1420, place: null, video: { title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' } })
-const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false }
+const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, duration: 1420, place: null, next: null, video: () => ({ title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' }) })
+const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false, language: null }
 
 let s: RoomState
 let effects: Effect[]
@@ -375,6 +378,21 @@ describe('things going wrong in the room', () => {
     expect(did('stopBridge', on({ type: 'leave' }))).toBe(true)
     expect(view(s)).toMatchObject({ phase: 'start', people: [], video: { title: 'Harbour of Paper Birds' } })
   })
+  it('says everything that is on the screen in the other language, once somebody chooses it', () => {
+    const languages = (language: Language): Effect[] => {
+      speak(language)
+      return on({ type: 'language', language })
+    }
+    bridge({ event: 'connection', online: false })
+    expect(view(s).note).toBe('Lost the connection. Trying again.')
+    expect(did('rememberProfile', languages('de'))).toBe(true)
+    expect(s.profile.language).toBe('de')
+    expect(view(s)).toMatchObject({ note: 'Keine Verbindung. Wir versuchen es weiter.', button: { label: german.button.ready } })
+    bridge({ event: 'connection', online: true }) // the note must also go away in the new language
+    expect(view(s).note).toBeNull()
+    languages('en')
+    expect(view(s).button.label).toBe('I am ready')
+  })
   it('does not listen to buttons that are not there', () => {
     for (const button of ['start', 'join', 'show'] as const) expect(on({ type: 'press', button })).toEqual([])
     s = emptyRoom(profile)
@@ -436,6 +454,37 @@ describe('a stopped film', () => {
     play()
     pause('Mia')
     expect(film().card?.title).toBe('Mia paused for everyone')
+  })
+  it('"Wait, what happened?" takes everybody back 15 seconds, but only once', () => {
+    watch('Mia')
+    pause('Alex')
+    expect(sent(press('card', 'what'))).toEqual([{ cmd: 'signal', kind: 'reason', data: 'what' }, { cmd: 'seek', position: 507 }])
+    signal('Alex', 'reason', 'what')
+    bridge({ event: 'jump', position: 507, by: 'Alex', me: true })
+    bridge({ event: 'playback', paused: true, position: 507 })
+    expect(film().card).toMatchObject({ title: 'Alex is confused', text: 'We went back a little. The film waits at 08:27.' })
+    expect(sent(press('card', 'what'))).toEqual([{ cmd: 'signal', kind: 'reason', data: 'what' }])
+    play()
+    pause('Alex')
+    expect(sent(press('card', 'what'))).toHaveLength(2)
+  })
+  it('and friends see the same, but not after an ordinary jump', () => {
+    watch('Mia')
+    pause('Mia')
+    signal('Mia', 'reason', 'snacks')
+    bridge({ event: 'jump', position: 507, by: 'Mia', me: false })
+    expect(film().card?.text).toContain('stopped for everyone')
+    signal('Mia', 'reason', 'what')
+    bridge({ event: 'playback', paused: true, position: 507 })
+    bridge({ event: 'jump', position: 492, by: 'Mia', me: false })
+    bridge({ event: 'playback', paused: true, position: 492 })
+    expect(film().card?.text).toBe('We went back a little. The film waits at 08:12.')
+  })
+  it('goes back to 0:00 at most', () => {
+    watch('Mia')
+    pause('Alex', 6)
+    bridge({ event: 'playback', paused: true, position: 6 })
+    expect(sent(press('card', 'what'))).toContainEqual({ cmd: 'seek', position: 0 })
   })
   it('ignores reasons from somebody else, and nonsense', () => {
     watch('Mia', 'Theo')

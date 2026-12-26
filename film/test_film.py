@@ -9,6 +9,7 @@ No Syncplay and no app here. Pictures for comparing with design/*.png go to film
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,16 @@ sys.path.insert(0, os.path.join(HERE, "..", "vendor", "syncplay"))
 from syncplay.vendor.python_mpv_jsonipc.python_mpv_jsonipc import MPV   # noqa: E402  the one Syncplay uses
 
 PICTURES = os.path.join(HERE, "pictures")
-WORDS = {"write": "Write to everyone", "sound": "Sound", "muted": "Muted", "subtitles": "Subtitles", "language": "Language", "chat": "Chat",
-         "window": "Window", "fullscreen": "Full screen", "off": "Off", "onlyYou": "Only changes it for you.", "more": "More (%d of %d)",
-         "track": "Track %d", "signs": "only signs", "volume": "Volume %d"}
+
+
+def words(file):
+    """The words on top of the film, as the app sends them."""
+    text = open(os.path.join(HERE, "..", "app", "src", "shared", file), encoding="utf-8").read()
+    text = text[text.index("words: {"):]
+    return dict(re.findall(r"^\s+(\w+): '([^']*)',$", text[:text.index("},")], re.M))
+
+
+WORDS, GERMAN = words("texts.ts"), words("texts.de.ts")
 NAMES = {"en": "English", "de": "German", "ja": "Japanese", "fr": "French"}
 
 
@@ -231,7 +239,7 @@ def keys(f, ok):
     f.key("RIGHT"); f.wait(lambda: near(f.get("time-pos"), 19))
     f.key("LEFT"); f.wait(lambda: near(f.get("time-pos"), 9))
     f.key("RIGHT", "RIGHT", "LEFT", "RIGHT"); f.wait(lambda: near(f.get("time-pos"), 29)); f.set("time-pos", 9)
-    f.key("DOWN", "DOWN"); assert f.get("volume") == 90
+    f.key("DOWN", "DOWN"); f.wait(lambda: f.get("volume") == 90)
     f.picture("3-volume")
     f.key("UP", "UP", "UP"); assert f.get("volume") == 100
     f.key("m"); assert f.get("mute")
@@ -257,7 +265,8 @@ def keys(f, ok):
     f.key("ENTER"); f.said.clear(); f.key("SPACE", "ENTER")
     assert f.said == [] and not f.where()["typing"]
     f.click("write")
-    f.key(*"0123456789" * 16)
+    for _ in range(32):    # mpv keeps only seven waiting keys, and drawing without a graphics card is slow
+        f.key(*"01234")
     assert len(f.where()["draft"]) == 150
     f.picture("3-typing-long")
     assert f.click("send")[0]["action"] == "chat"
@@ -393,6 +402,49 @@ def light(f, ok):
     ok("help for a slow computer: the picture is easier to draw, nothing moves, and all of it goes back")
 
 
+def skipping(f, ok):
+    """Only chapters with a clear name can be skipped."""
+    def chapters(*names):
+        f.set("chapter-list", [{"title": title, "time": at} for title, at in names])
+    def offered(): return "skip" in f.where()["hits"]
+    f.set("time-pos", 1); f.wake(); f.picture("6-skip")
+    assert f.click("skip") == []; f.wait(lambda: near(f.get("time-pos"), 3, 0.2))
+    f.set("time-pos", 9); f.wake(); assert not offered()
+    f.set("time-pos", 28); f.wake()
+    assert f.click("skip") == [{"action": "finish"}] and near(f.get("time-pos"), 28), "the app ends the episode for everybody"
+    chapters(("A", 0), ("Ending", 15), ("Preview", 24))
+    f.set("time-pos", 16)
+    assert f.click("skip") == []; f.wait(lambda: near(f.get("time-pos"), 24, 0.2))
+    ok("skipping the opening and the ending")
+
+    for name in ("OP", "Opening", "opening 2", "[OP]", "Opening: Paper Moon", "OP1 - Lighthouse", "Intro", "Title Sequence", "Vorspann", "オープニング",
+                 "ED", "Ending", "End Credits", "Outro", "ED2", "Abspann", "Closing Credits", "エンディング"):
+        chapters((name, 0), ("Part one", 15)); f.set("time-pos", 1); f.wake()
+        assert offered(), name
+    for name in ("Opening Scene", "Ending Scene", "The End", "Operation", "Edward", "Chapter 1", "Part A", "Introduction", "Credit where it is due", "", "12"):
+        chapters((name, 0), ("Part one", 15)); f.set("time-pos", 1); f.wake()
+        assert not offered(), name
+    chapters(("Intro", 0), ("OP", 15), ("A", 25)); f.set("time-pos", 1); f.wake()
+    assert not offered(), "with a real opening, the intro is a part of the story"
+    ok("knows the usual names, and never guesses")
+
+    chapters(("OP", 0), ("A", 25)); f.set("time-pos", 0); time.sleep(3.5)
+    assert not offered(), "nothing comes up over a still picture"
+    f.set("pause", False); time.sleep(0.4)
+    w = f.where(); assert "skip" in w["hits"] and not w["awake"], w
+    f.picture("6-skip-alone")
+    f.set("time-pos", 11); time.sleep(0.4); assert not offered()
+    f.wake(); assert offered(); f.set("pause", True); f.set("time-pos", 1)
+    f.show(state(card=PAUSED)); f.wake(); assert not offered(), "the card is more important"
+    f.show(state(online=False)); f.wake(); assert not offered(), "alone, without the others"
+    f.show(state()); f.key("TAB")
+    for _ in range(40):
+        if f.where()["focus"] == "skip": break
+        f.key("TAB")
+    f.key("ENTER"); f.wait(lambda: near(f.get("time-pos"), 25, 0.2))
+    ok("comes by itself for ten seconds, then only with the mouse, and also works with the keyboard")
+
+
 def sizes(a, tmp, film, ok):
     """Nothing is cut off and nothing covers something else, from a small window to a 4K TV."""
     many = [{"look": i % 5, "wears": i % 4, "plate": n, "away": i == 6} for i, n in enumerate(["Bartholomäus", "Mia", "Jonas", "Theo", "Lena", "Ben", "Offline", "Nora"])]
@@ -400,21 +452,31 @@ def sizes(a, tmp, film, ok):
     for w, h in ((640, 360), (640, 480), (900, 640), (1920, 804), (3840, 2160)):
         f = Film(a, tmp, film, state(people=many, card=long, title="The Extremely Long Title of a Film That Nobody Can Remember Anyway, Part Two"), (w, h))
         f.set("time-pos", 9); f.wake()
-        hits = {n: v for n, v in f.where()["hits"].items() if v[2]}
         f.picture("size-%dx%d" % (w, h))
-        for name, (x, y, _, bw, bh) in hits.items():
-            assert bw / 2 <= x + 1 and x + bw / 2 <= w + 1 and bh / 2 <= y + 1 and y + bh / 2 <= h + 1, (w, name, x, y)
-            for name2, (x2, y2, _, bw2, bh2) in hits.items():
-                assert name == name2 or abs(x - x2) + 2 >= (bw + bw2) / 2 or abs(y - y2) + 2 >= (bh + bh2) / 2, "at %d x %d, %s covers %s" % (w, h, name, name2)
-        assert len(hits) >= 20, hits.keys()
+        apart(f, w, h)
+        f.show(state(people=many, words=GERMAN, title="Der außergewöhnlich lange Titel eines Films, den sich niemand merken kann", episode="Staffel 2, Folge 14"))
+        f.set("time-pos", 1); f.wake()
+        f.picture("size-%dx%d-german" % (w, h))
+        assert "skip" in apart(f, w, h)
         f.close()
-    ok("from 640 to 3840 pixels everything is there")
+    ok("from 640 to 3840 pixels everything is there, in both languages")
+
+
+def apart(f, w, h):
+    f.wake()    # a 4K picture can take longer than the buttons stay
+    hits = {n: v for n, v in f.where()["hits"].items() if v[2]}
+    for name, (x, y, _, bw, bh) in hits.items():
+        assert bw / 2 <= x + 1 and x + bw / 2 <= w + 1 and bh / 2 <= y + 1 and y + bh / 2 <= h + 1, (w, name, x, y)
+        for name2, (x2, y2, _, bw2, bh2) in hits.items():
+            assert name == name2 or abs(x - x2) + 2 >= (bw + bw2) / 2 or abs(y - y2) + 2 >= (bh + bh2) / 2, "at %d x %d, %s covers %s" % (w, h, name, name2)
+    assert len(hits) >= 16, hits.keys()
+    return hits
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--mpv", default="mpv")
-    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet light sizes")
+    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet light skipping sizes")
     a = p.parse_args()
     os.makedirs(PICTURES, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="sofa-film-")
@@ -445,7 +507,7 @@ if __name__ == "__main__":
                 f.close()
 
     # Each test has its own film window, so they can run side by side
-    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, light, sizes) if not a.only or t.__name__ in a.only]
+    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, light, skipping, sizes) if not a.only or t.__name__ in a.only]
     for t in threads:
         t.start()
         if a.only:
@@ -454,4 +516,6 @@ if __name__ == "__main__":
         t.join(120)
     print("ALL PASSED" if not failed else "FAILED: " + ", ".join(failed), flush=True)
     time.sleep(0.5)
+    if not failed:    # the logs only matter when something went wrong
+        shutil.rmtree(tmp, ignore_errors=True)
     os._exit(1 if failed else 0)

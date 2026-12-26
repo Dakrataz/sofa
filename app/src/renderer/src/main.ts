@@ -9,5 +9,8 @@ import '@fontsource/m-plus-rounded-1c/latin-ext-800.css'
 import './app.css'
 import { mount } from 'svelte'
 import App from './App.svelte'
+import { words } from './words.svelte.ts'
+
+words.say(window.sofa.language)
 
 export default mount(App, { target: document.body })

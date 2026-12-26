@@ -76,16 +76,22 @@ A friend with plain Syncplay would see it as odd text.
 
 Signals the app uses:
 
-- `look` with `[name, character, watching, session, version, wears, asleep, theme, turn, by]`. Sent on joining, when somebody
+- `look` with `[name, character, watching, session, version, wears, asleep, theme, turn, by, next]`. Sent on joining, when somebody
   new appears, and when one of the values changes. It can arrive a second before its sender is in `users`.
   - `session` stays the same when somebody comes back under a new name.
   - `wears` is 0 for nothing, 1 headphones, 2 bow, 3 party hat.
   - `theme` is the room everybody sits in: 0 orange, 1 rain, 2 cinema, 3 cabin. `turn` goes up by one with every change, and
     `by` is the session that changed it. The highest `turn` counts, and after a tie the larger `by`. Who comes into a room
     starts with `turn` 0, so the room stays as it is.
-  - Version 0.1.0 sends and reads only the first four. New values go to the end.
+  - `next` is only there while "One more?" is asked. After episode 4 it is 5 for somebody who has the next one, and -5 for somebody
+    who doesn't. Who doesn't send it is not asked, and nobody waits for them.
+  - Version 0.1.0 sends and reads only the first four, 0.2.0 all but `next`. New values go to the end.
 - `count`: start of the countdown.
 - `ended`: the film is over, back to the sofa.
+- `vote` with `[episode, wish]`: 0 one more, 1 short break, 2 enough. The last one counts, until everybody who was asked and is
+  awake has answered. Each app decides by itself, and all come to the same result, because the server gives everybody the same
+  messages in the same order. That is why an app only counts its own answer, and its own falling asleep, once it comes back
+  from the server. Never show or log this one.
 - `react` with 1 to 5: heart, laughing, surprised, crying, popcorn. On top of the film and in the waiting room. Version 0.1.0
   shows it only on top of the film.
 - `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`: why somebody paused. It can arrive before the pause.
@@ -96,7 +102,7 @@ Both ways go through the connection to mpv that Syncplay already has. Never open
 
 - App → film: the command `film`. The bridge passes it on as `script-message-to sofa state <json>`.
 - Film → app: the script sends `script-message sofa-app <json>`, the app gets the event `film`:
-  `react` (1 to 5), `back`, `card` (id of the button), `chat` (text), `language` (`kind`, and `lang` with `title`, or `off`).
+  `react` (1 to 5), `back`, `finish` (skipped an ending that nothing comes after), `card` (id of the button), `chat` (text), `language` (`kind`, and `lang` with `title`, or `off`).
 
 Play, pause, jumping, sound and full screen are not in this list. The script does them in mpv, and Syncplay notices, exactly
 as with mpv's own keys.

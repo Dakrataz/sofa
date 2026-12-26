@@ -8,6 +8,9 @@ export const THEME_COUNT = 4
 export const NAME_MAX = 14
 export const ROOM_MAX = 24
 
+/** the languages Sofa speaks */
+export type Language = 'en' | 'de'
+
 export interface Profile {
   name: string
   room: string
@@ -18,6 +21,8 @@ export interface Profile {
   theme: number
   /** For a slow computer: nothing moves, and the film is easier to draw. Only for this person. */
   light: boolean
+  /** null: the one of the computer */
+  language: Language | null
 }
 
 /** The chosen video, as people see it. */
@@ -59,6 +64,22 @@ export interface Person {
   older: boolean
 }
 
+/** The answers after an episode, from "I want to go on" to "I want to stop". The last one that somebody picks counts. */
+export const WISHES = ['more', 'break', 'enough'] as const
+export type Wish = (typeof WISHES)[number]
+
+/** The card after an episode. What the others picked is not in here: nobody gets to know that. */
+export interface More {
+  title: string
+  text: string
+  hint: string
+  /** empty when it is only about finding the file */
+  answers: { wish: Wish; label: string; on: boolean }[]
+  /** my own folder does not have it */
+  find: boolean
+  enabled: boolean
+}
+
 /** start → seating → waiting → counting → film → waiting */
 export type Phase = 'start' | 'seating' | 'waiting' | 'counting' | 'film'
 
@@ -76,6 +97,8 @@ export interface AppState {
   subtitle: string
   people: Person[]
   button: { action: MainButton; label: string; enabled: boolean }
+  /** "One more?", or null */
+  more: More | null
   /** "Start without Theo", or null while nobody is missing */
   startWithout: string | null
   count: number
@@ -121,6 +144,8 @@ export interface ChatLine {
   /** RRGGBB */
   ink: string
   text: string
+  /** somebody moved the film */
+  jump?: true
 }
 
 export interface FilmState {
@@ -141,6 +166,8 @@ export interface FilmState {
 }
 
 export interface SofaApi {
+  /** when the window opened */
+  readonly language: Language
   getProfile(): Promise<Profile>
   newRoomName(): Promise<string>
   chooseVideo(): Promise<VideoResult>
@@ -155,12 +182,19 @@ export interface SofaApi {
   pickTheme(theme: number): void
   /** help a slow computer, or not */
   setLight(on: boolean): void
+  setLanguage(language: Language): void
+  /** one more, a break, or enough. Can be changed until everybody has answered */
+  wish(wish: Wish): void
+  /** the next episode is in another folder */
+  findNext(): Promise<void>
   leave(): void
   retry(): void
   /** closes the problem card without trying again */
   dismiss(): void
   copyInvite(): Promise<void>
   openLogFolder(): void
+  /** a text without names, room, chat and films. False: that did not work */
+  saveReport(): Promise<boolean>
   /** the number of a newer Sofa, or null. Waits for the answer from the internet */
   getUpdate(): Promise<string | null>
   /** opens the page with the newest Sofa in the browser */

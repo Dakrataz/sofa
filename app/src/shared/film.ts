@@ -41,6 +41,28 @@ export function readFilmName(fileName: string): FilmName {
   return { title: title || bare, season, episode }
 }
 
+const VIDEO = /\.(?:mkv|mp4|m4v)$/i
+
+/** Which of these files is the next episode? Of several copies, the one whose name is most like this one. */
+export function nextEpisode(fileName: string, others: readonly string[]): string | null {
+  const now = readFilmName(fileName)
+  if (now.episode === null) return null
+  const alike = (other: string): number => {
+    const same = (a: string, b: string): number => {
+      let n = 0
+      while (n < a.length && a[n] === b[n]) n++
+      return n
+    }
+    const turned = (text: string): string => [...text].reverse().join('')
+    return same(fileName, other) + same(turned(fileName), turned(other))
+  }
+  const found = others.filter((other) => {
+    const name = readFilmName(other)
+    return VIDEO.test(other) && name.episode === (now.episode ?? 0) + 1 && name.season === now.season && name.title.toLowerCase() === now.title.toLowerCase()
+  })
+  return found.toSorted((a, b) => alike(b) - alike(a) || b.localeCompare(a))[0] ?? null
+}
+
 export function episodeText(name: FilmName): string | null {
   if (name.episode === null) return null
   return name.season !== null && name.season > 1

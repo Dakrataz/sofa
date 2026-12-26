@@ -1,7 +1,7 @@
 <script lang="ts">
   /** What lies on the sofa on the start screen. Press it to put it on, and press its empty place to put it back. */
-  import { texts } from '../../shared/texts.ts'
   import Worn from './Worn.svelte'
+  import { words } from './words.svelte.ts'
 
   let { look, wears = $bindable(), disabled }: { look: number; wears: number; disabled: boolean } = $props()
 
@@ -12,12 +12,12 @@
   ]
 </script>
 
-<div role="group" aria-label={texts.start.wear}>
+<div role="group" aria-label={words.texts.start.wear}>
   {#each things as thing, i (thing.wears)}
     <button
       type="button"
       class={{ on: wears === thing.wears }}
-      aria-label={texts.start.wears[thing.wears]}
+      aria-label={words.texts.start.wears[thing.wears]}
       aria-pressed={wears === thing.wears}
       {disabled}
       style:left="{thing.left}%"

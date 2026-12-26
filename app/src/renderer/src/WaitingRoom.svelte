@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { texts } from '../../shared/texts.ts'
   import type { AppState } from '../../shared/types.ts'
   import Reactions from './Reactions.svelte'
+  import { words } from './words.svelte.ts'
 
   let { room, onchoose }: { room: AppState; onchoose: () => void } = $props()
 
-  const t = texts.room
+  const t = $derived(words.texts.room)
   const title = $derived(room.video?.title ?? '')
 </script>
 
-<div class="screen">
+<div class={['screen', { asking: room.more }]}>
   <svg class="scene" aria-hidden="true"><use href="#scene" /></svg>
   <svg class="crane one" aria-hidden="true"><use href="#crane" /></svg>
   <svg class="crane two" aria-hidden="true"><use href="#crane" /></svg>
@@ -24,31 +24,58 @@
     <div class="reactions"><Reactions disabled={!room.canReact} /></div>
   {/if}
 
-  <div class="bar">
-    <div class="film">
-      <h1 class={{ long: title.length > 34 }}>{title}</h1>
-      <div class="more">
-        <span>{room.subtitle}</span>
-        {#if room.phase === 'waiting'}
+  {#if room.more}
+    <div class="bar" role="group" aria-labelledby="more">
+      <div class="film">
+        <h1 id="more">{room.more.title}</h1>
+        <div class="more">
+          <span role="status">{room.more.text} {room.more.hint}</span>
           <button class="link" onclick={onchoose}>{t.otherVideo}</button>
-          {#if room.canStartOver}
-            <button class="link" onclick={() => window.sofa.startOver()}>{t.startOver}</button>
-          {/if}
+        </div>
+      </div>
+      <div class="buttons">
+        {#if room.more.find}
+          <button class={room.more.answers.length > 0 ? 'other' : 'big'} onclick={() => void window.sofa.findNext()}>{words.texts.more.find}</button>
         {/if}
+        {#each room.more.answers as { wish, label, on } (wish)}
+          <button
+            class={[wish === 'more' ? 'big' : 'other', { on }]}
+            aria-pressed={on}
+            disabled={!room.more.enabled}
+            onclick={() => window.sofa.wish(wish)}
+          >
+            {#if on}<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M4 13 L10 19 L20 6" /></svg>{/if}{label}
+          </button>
+        {/each}
       </div>
     </div>
-    <div class="buttons">
-      {#if room.startWithout}
-        <button class="without" onclick={() => window.sofa.startWithout()}>{room.startWithout}</button>
-      {/if}
-      <button
-        class={['big', { undo: room.button.action === 'undo' }]}
-        aria-pressed={room.button.action === 'undo' ? true : undefined}
-        disabled={!room.button.enabled}
-        onclick={() => window.sofa.press(room.button.action)}>{room.button.label}</button
-      >
+  {:else}
+    <div class="bar">
+      <div class="film">
+        <h1 class={{ long: title.length > 34 }}>{title}</h1>
+        <div class="more">
+          <span>{room.subtitle}</span>
+          {#if room.phase === 'waiting'}
+            <button class="link" onclick={onchoose}>{t.otherVideo}</button>
+            {#if room.canStartOver}
+              <button class="link" onclick={() => window.sofa.startOver()}>{t.startOver}</button>
+            {/if}
+          {/if}
+        </div>
+      </div>
+      <div class="buttons">
+        {#if room.startWithout}
+          <button class="other" onclick={() => window.sofa.startWithout()}>{room.startWithout}</button>
+        {/if}
+        <button
+          class={['big', { undo: room.button.action === 'undo' }]}
+          aria-pressed={room.button.action === 'undo' ? true : undefined}
+          disabled={!room.button.enabled}
+          onclick={() => window.sofa.press(room.button.action)}>{room.button.label}</button
+        >
+      </div>
     </div>
-  </div>
+  {/if}
 </div>
 
 <style>
@@ -96,6 +123,13 @@
     background: #fff;
     color: var(--ink);
     font-weight: 800;
+  }
+  /* The card is so high that note and reactions are next to each other */
+  @media (max-width: 1000px) {
+    .asking .note {
+      right: 310px;
+      text-align: left;
+    }
   }
   .count {
     display: none;
@@ -157,7 +191,7 @@
     align-items: center;
     gap: 12px;
   }
-  .without {
+  .other {
     min-height: 48px;
     padding: 0 18px;
     border: 2px solid var(--mist);
@@ -168,6 +202,20 @@
   }
   .big {
     padding: 0 30px;
+  }
+  .big.on,
+  .other.on {
+    background: #fff;
+    color: var(--ink);
+  }
+  .on svg {
+    margin-right: 8px;
+    vertical-align: -3px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .big.undo {
     background: var(--plum-light);

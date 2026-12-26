@@ -8,10 +8,12 @@ local mp = require 'mp'
 local utils = require 'mp.utils'
 local pen = require 'pen'
 local screen = require 'screen'
+local skip = require 'skip'
 local tracks = require 'tracks'
 
 local AWAKE = 3          -- seconds the buttons stay after the last move of the mouse
 local CARD = 5           -- seconds until a card gets out of the way, if it may
+local OFFER = 10         -- seconds that "Skip the opening" is there without the mouse
 local TYPED_MAX = 150    -- letters, the limit of the public servers
 local LETTER = '[%z\1-\127\194-\244][\128-\191]*'
 
@@ -43,6 +45,13 @@ local function lift_subtitles(up)
   if on ~= subs_on then subs_on = on; mp.set_property_bool('sub-visibility', on) end
 end
 
+-- "Skip the opening" comes by itself for a moment. After that only with the other buttons, and never over a still picture.
+local function offer_skip()
+  local time = mp.get_property_number('time-pos', 0)
+  local found = S.app and S.app.online and skip.now(S.chapters, S.duration, time) or nil
+  S.skip = found and (S.awake or not S.paused and time - found.from < OFFER) and found or nil
+end
+
 local function over(h)
   local name = h and h.name or nil
   if name ~= S.hover then
@@ -62,6 +71,7 @@ function draw()
   S.now = mp.get_time()
   S.time = mp.get_property_number('time-pos', 0)
   act.can_move = S.app.online and (S.duration or 0) > 0
+  offer_skip()
   local data = screen.draw(S, width, height, act)
   -- Buttons can appear and go under a mouse that does not move
   if over(S.inside and screen.at(S.mouse_x, S.mouse_y) or nil) then data = screen.draw(S, width, height, act) end
@@ -94,10 +104,11 @@ local before = ''
 local function tick()
   if not S.app then return end
   look_again()
+  offer_skip()
   local heard = 0
   for _, m in ipairs(S.app.chat) do if S.now < (S.heard[m.n] or 0) + 6 then heard = heard + 1 end end
   local now = table.concat({ tostring(S.awake), tostring(S.card_small), heard, tostring(S.now < (S.volume_until or 0)),
-    tostring(S.now < (S.react_until or 0)), S.awake and math.floor(mp.get_property_number('time-pos', 0)) or '' }, '|')
+    tostring(S.now < (S.react_until or 0)), S.skip and S.skip.kind or '', S.awake and math.floor(mp.get_property_number('time-pos', 0)) or '' }, '|')
   if now ~= before then before = now; draw() end
 end
 mp.add_periodic_timer(0.25, tick)
@@ -116,7 +127,7 @@ local function draw_reactions()
   pen.start()
   for _, p in ipairs(S.pops) do
     local t = S.app.quiet and 1 or math.min(1, (now - p.at) / 0.7)
-    local x, y = 40 + (p.place - 1) * 170, height - 146 - 40 - 190 + 40 * (1 - t) ^ 2
+    local x, y = 40 + (p.place - 1) * 170, height - 146 - 40 - 190 - (S.skip and 44 or 0) + 40 * (1 - t) ^ 2
     screen.reaction(p.kind, x, y, 150 / 48, { alpha = math.min(1, 0.2 + t * 2) })
     local w = pen.width(p.who, 16, pen.BOLD) + 28
     pen.box(x + 75 - w / 2, y + 156, w, 32, 12, '2A1226')
@@ -185,6 +196,11 @@ function act.go_to(time)
   -- not to the very end: that would finish the film for everybody
   S.target, S.target_at = math.max(0, math.min(time, (S.duration or 0) - 1)), mp.get_time()
   mp.commandv('no-osd', 'seek', S.target, 'absolute+exact')
+end
+function act.skip()
+  local s = S.skip
+  if not s then return end
+  if s.last then tell('finish') else act.go_to(s.to) end
 end
 function act.react(kind)
   return function()

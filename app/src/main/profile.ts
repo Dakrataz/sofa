@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { newRoomName, tidyRoom } from '../shared/rooms.ts'
+import { LANGUAGES } from '../shared/texts.ts'
 import { LOOK_COUNT, NAME_MAX, THEME_COUNT, WEAR_COUNT, type Profile } from '../shared/types.ts'
 import { log } from './log.ts'
 
@@ -22,6 +23,7 @@ export function tidyProfile(value: unknown): Profile {
     wears: oneOf(WEAR_COUNT, p['wears']),
     theme: oneOf(THEME_COUNT, p['theme']),
     light: p['light'] === true,
+    language: LANGUAGES.map(([language]) => language).find((language) => language === p['language']) ?? null,
   }
 }
 

@@ -1,20 +1,23 @@
 import { randomInt } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, screen, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { channels as c } from '../shared/channels.ts'
+import { readFilmName } from '../shared/film.ts'
 import { homeLanguages, languageNames } from '../shared/languages.ts'
 import { invite } from '../shared/rooms.ts'
-import { texts } from '../shared/texts.ts'
-import type { MainButton, VideoResult } from '../shared/types.ts'
+import { LANGUAGES, speak, texts } from '../shared/texts.ts'
+import { WISHES, type Language, type MainButton, type VideoResult } from '../shared/types.ts'
 import { startBridge } from './bridge.ts'
 import { whatIsWrong } from './internet.ts'
 import { log } from './log.ts'
 import { lastLanguages, placeOf, saveLanguages, savePlace } from './memory.ts'
+import { findNext } from './next.ts'
 import { readVideo } from './probe.ts'
 import { freshRoom, loadProfile, saveProfile, tidyProfile } from './profile.ts'
+import { saveReport } from './report.ts'
 import { Runner } from './runner.ts'
-import { folders, sleepAfter } from './settings.ts'
+import { folders, language, sleepAfter } from './settings.ts'
 import { newerSofa, openDownload } from './update.ts'
 import { stopWarmUp, warmUp } from './warmup.ts'
 
@@ -31,7 +34,7 @@ const me = {
   version: app.getVersion(),
   setup: () => ({
     home: homeLanguages(app.getPreferredSystemLanguages()),
-    names: languageNames(),
+    names: languageNames(spoken()),
     quiet: systemPreferences.getAnimationSettings().prefersReducedMotion,
   }),
 }
@@ -59,9 +62,13 @@ const runner = new Runner(me, {
   rememberPlace: ({ fileName, duration, place }) => savePlace(fileName, duration, place),
   rememberLanguages: saveLanguages,
   rememberProfile: saveProfile,
+  findNext: (film) => findNext(film.path),
+  openFilm: (path) => void useVideo(path),
   idle: () => powerMonitor.getSystemIdleTime(),
   sleepAfter,
 })
+
+const spoken = (): Language => runner.language ?? language()
 
 /** the chosen video */
 let picked: string | null = null
@@ -71,25 +78,35 @@ function prepareFilm(): void {
 }
 
 async function useVideo(path: string): Promise<VideoResult> {
-  const mine = await readVideo(path)
+  const [mine, next] = await Promise.all([readVideo(path), findNext(path)])
   if (mine === 'player_missing') runner.handle({ type: 'problem', code: mine })
   if (mine === 'unreadable') runner.handle({ type: 'badVideo' })
   if (typeof mine === 'string') return { ok: false, reason: mine }
-  runner.handle({ type: 'video', mine: { ...mine, place: placeOf(mine.fileName, mine.duration) } })
+  runner.handle({ type: 'video', mine: { ...mine, place: placeOf(mine.fileName, mine.duration), next } })
   picked = path
   prepareFilm()
-  return { ok: true, video: mine.video }
+  return { ok: true, video: mine.video() }
 }
 
-async function chooseVideo(): Promise<VideoResult> {
-  if (!win) return { ok: false, reason: 'cancelled' }
+async function pickFile(folder?: string): Promise<string | null> {
+  if (!win) return null
   const { filePaths } = await dialog.showOpenDialog(win, {
     title: texts.start.drop,
+    ...(folder && { defaultPath: folder }),
     properties: ['openFile'],
     filters: [{ name: 'MKV, MP4', extensions: ['mkv', 'mp4', 'm4v'] }, { name: '*', extensions: ['*'] }],
   })
-  const [path] = filePaths
+  return filePaths[0] ?? null
+}
+
+async function chooseVideo(): Promise<VideoResult> {
+  const path = await pickFile()
   return path ? useVideo(path) : { ok: false, reason: 'cancelled' }
+}
+
+async function pickNext(): Promise<void> {
+  const next = await pickFile(picked ? dirname(picked) : undefined)
+  if (next) runner.handle({ type: 'found', next, episode: readFilmName(basename(next)).episode })
 }
 
 /** Only our own page may ask for something. */
@@ -134,10 +151,22 @@ function listen(): void {
     runner.handle({ type: 'light', on })
     if (runner.view.phase !== 'film') prepareFilm()
   })
+  hear(c.setLanguage, (value) => {
+    const [chosen] = LANGUAGES.find(([known]) => known === value) ?? []
+    if (!chosen) return
+    speak(chosen)
+    runner.handle({ type: 'language', language: chosen })
+  })
+  hear(c.wish, (answer) => {
+    const wish = WISHES.find((w) => w === answer)
+    if (wish) runner.handle({ type: 'wish', wish })
+  })
+  answer(c.findNext, pickNext)
   hear(c.leave, () => runner.handle({ type: 'leave' }))
   hear(c.retry, () => runner.handle({ type: 'retry' }))
   hear(c.dismiss, () => runner.handle({ type: 'dismiss' }))
   hear(c.openLogFolder, () => void shell.openPath(folders.logs))
+  answer(c.saveReport, () => saveReport(runner.light, spoken()))
   answer(c.getUpdate, newerSofa)
   hear(c.openDownload, openDownload)
 }
@@ -159,6 +188,7 @@ function openWindow(): void {
     backgroundColor: '#FF8A4C',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
+      additionalArguments: [`--sofa-language=${spoken()}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -202,6 +232,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     log('app', `Sofa ${app.getVersion()} starts on ${process.platform}`)
+    speak(spoken())
     Menu.setApplicationMenu(null)
     listen()
     openWindow()

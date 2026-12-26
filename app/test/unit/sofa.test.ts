@@ -6,7 +6,7 @@ import { emptyRoom, MOOD_TIME, step, view, type Effect, type Input, type MyVideo
 import type { Person, Profile } from '../../src/shared/types.ts'
 
 const FILE = 'Harbour of Paper Birds - 04.mkv'
-const mine: MyVideo = { fileName: FILE, path: `C:/films/${FILE}`, duration: 1420, place: null, video: { title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '' } }
+const mine: MyVideo = { fileName: FILE, path: `C:/films/${FILE}`, duration: 1420, place: null, next: null, video: () => ({ title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '' }) }
 const user = (name: string, me: boolean, ready = false): BridgeUser => ({ name, me, ready, file: { name: FILE, duration: 1420 }, sameFile: true })
 
 /** One person's app, without windows and without a bridge. */
@@ -14,7 +14,7 @@ class App {
   state: RoomState
   effects: Effect[] = []
   constructor(profile: Partial<Profile> = {}, session = 'a') {
-    const all = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false, ...profile }
+    const all = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false, language: null, ...profile }
     this.state = { ...emptyRoom(all), session }
     this.on({ type: 'seat', profile: all, mine })
   }

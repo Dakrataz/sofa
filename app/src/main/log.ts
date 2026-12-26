@@ -15,6 +15,13 @@ function open(): WriteStream {
   return stream
 }
 
+/** Resolves once everything so far is in the file. */
+export const written = (): Promise<void> =>
+  new Promise((resolve) => {
+    file ??= open()
+    file.write('', () => resolve())
+  })
+
 export function log(from: 'app' | 'bridge' | 'syncplay' | 'problem', text: string): void {
   file ??= open()
   file.write(`${new Date().toISOString()} ${from.padEnd(8)} ${text.trimEnd()}\n`)

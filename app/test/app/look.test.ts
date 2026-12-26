@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
+import { german } from '../../src/shared/texts.de.ts'
+import { episodes } from './episodes.ts'
 import { expect, github, here, test, type Sofa } from './sofa.ts'
 
 const FILM = 'C:/films/Harbour of Paper Birds - 04 (2160p).mkv'
@@ -51,11 +53,19 @@ const hardToRead = (page: Page): Promise<string[]> =>
 const lightsChanged = (page: Page): Promise<unknown> =>
   page.evaluate(() => Promise.all(document.getAnimations().map((a) => a instanceof CSSTransition && a.finished)).then(() => undefined))
 
+/** Is a note partly behind the reactions? */
+const covered = (page: Page): Promise<boolean> =>
+  page.evaluate(() => {
+    const [note, reactions] = ['.note span', '.reactions'].map((what) => document.querySelector(what)?.getBoundingClientRect())
+    return !!note && !!reactions && note.right > reactions.left && note.bottom > reactions.top && note.top < reactions.bottom
+  })
+
 async function shot(sofa: Sofa, name: string): Promise<void> {
   await sofa.page.evaluate(() => document.fonts.ready)
   await sofa.page.screenshot({ path: `${OUT}/${name}.png` })
   expect(await hardToRead(sofa.page), name).toEqual([])
   expect(await sofa.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} fits`).toBe(true)
+  expect(await covered(sofa.page), `${name}: the note can be read`).toBe(false)
 }
 
 test('start screen', async ({ open }) => {
@@ -217,4 +227,95 @@ test('settings, and the longest name of a room', async ({ open }) => {
   await size(sofa, 1280, 800)
   await shot(sofa, '7-long-room')
   web.close()
+})
+
+test('one more? in every state', async ({ open, room }) => {
+  const films = episodes(4, 5)
+  const mia = room.friend('Mia', NAME, true)
+  const theo = room.friend('Theo', NAME, true)
+  const sofa = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0, wears: 0, theme: 2 } })
+  const { page, sit } = sofa
+  await size(sofa, 1280, 800)
+  await sit('Alex', 'friday-anime', films.path(4))
+  await page.getByRole('button', { name: 'I am ready' }).click()
+  await page.getByRole('button', { name: 'Start for everyone' }).click()
+  await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+  room.play(true, 1420)
+  room.members.at(-1)?.send({ event: 'ended' })
+  for (const [i, f] of [mia, theo].entries()) room.signal(f, 'look', [f.name, 3 + i, 0, f.name, version, i, 0, 2, 0, 'x', i ? -5 : 5])
+  await expect(page.getByText("Theo doesn't have it yet")).toBeVisible()
+  await lightsChanged(page)
+  await shot(sofa, '8-one-more')
+  await page.getByRole('button', { name: 'One more' }).click()
+  await expect(page.getByText('Waiting for the others')).toBeVisible()
+  await shot(sofa, '8-one-more-picked')
+  await size(sofa, 800, 560)
+  for (const name of ['One more', 'Short break', 'Enough for today', 'Choose another video']) await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  await shot(sofa, '8-one-more-small')
+  films.remove()
+})
+
+test('every screen in German', async ({ open, room }) => {
+  const films = episodes(4)
+  const t = german
+  const web = await github({ tag_name: 'v12.10.10' })
+  const friends = [room.friend('Bartholomäus', NAME, true), room.friend('Mia', NAME, true)]
+  const theo = room.friend('Theo', null)
+  const sofa = await open({ settings: { language: 'de', newestSofa: web.url }, profile: { name: 'Alex', room: 'friday-anime', look: 0 } })
+  const { page, sit } = sofa
+  const button = (name: string): ReturnType<Page['getByRole']> => page.getByRole('button', { name, exact: true })
+  /** at the size of the design, and as small as people can make it */
+  const both = async (name: string, ...buttons: string[]): Promise<void> => {
+    for (const [w, h, end] of [[800, 560, '-small'], [1280, 800, '']] as const) {
+      await size(sofa, w, h)
+      for (const b of buttons) await expect(button(b), `${b} at ${w}`).toBeInViewport({ ratio: 1 })
+      await shot(sofa, `de-${name}${end}`)
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('de')
+  await expect(page.getByText(t.start.newSofa('12.10.10'))).toBeVisible()
+  await both('1-start', t.start.go)
+  await button(t.start.go).click()
+  await both('1-nudge', t.start.go)
+  await button(t.settings.label).click()
+  await both('7-settings', t.settings.report)
+  await button(t.settings.report).click()
+  await expect(page.getByText(t.settings.reportSaved)).toBeVisible()
+  await both('7-settings-saved', t.settings.report)
+  await page.keyboard.press('Escape')
+  await sit('Alex', 'the-very-cozy-otter-room', films.path(4))
+  await expect(page.getByText(t.status.notReady)).toBeVisible()
+  ;[...friends, theo].forEach((f, i) => room.signal(f, 'look', [f.name, [3, 4, 2][i], 0, f.name, i === 1 ? '' : version]))
+  room.play(true, 522)
+  await expect(page.getByText(t.status.older)).toBeVisible()
+  await both('2-waiting', t.button.ready, t.room.startOver)
+  await button(t.button.ready).click()
+  await both('2-without', t.button.undo, t.room.startWithout(['Theo']))
+  Object.assign(theo, { file: NAME, duration: 1444 })
+  room.update()
+  await expect(page.getByText(t.status.longer('24 Sekunden'))).toBeVisible()
+  await both('2-longer', t.button.undo)
+  Object.assign(theo, { duration: 1420, ready: true })
+  room.update()
+  await expect(button(t.button.start)).toBeEnabled()
+  await both('2-start', t.button.start)
+  await button(t.button.start).click()
+  await expect(button(t.button.show)).toBeVisible()
+  await both('2-film', t.button.show)
+  room.play(true, 1420)
+  room.members.at(-1)?.send({ event: 'ended' })
+  ;[...friends, theo].forEach((f, i) => room.signal(f, 'look', [f.name, [3, 4, 2][i], 0, f.name, version, 0, 0, 0, 0, 'x', i ? -5 : 5]))
+  await expect(page.getByText(t.more.missing(['Mia', 'Theo']))).toBeVisible()
+  await lightsChanged(page)
+  await both('8-one-more', t.more.answers.more, t.more.answers.break, t.more.answers.enough, t.more.find)
+  await button(t.more.answers.more).click()
+  await both('8-picked', t.more.answers.more, t.more.answers.break, t.more.answers.enough, t.more.find)
+  ;[...friends, theo].forEach((f) => room.signal(f, 'vote', [5, 0]))
+  await expect(button(t.more.answers.more)).toBeHidden()
+  await both('8-find', t.more.find)
+  for (const m of room.members) m.send({ event: 'error', code: 'player_failed' })
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await both('x-problem', t.settings.report)
+  web.close()
+  films.remove()
 })

@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test, type Page } from '@playwright/test'
+import { speak, texts } from '../../src/shared/texts.ts'
 
 const project = join(import.meta.dirname, '../../..')
 const packed = join(project, 'installer/out/app/win-unpacked')
@@ -31,24 +32,27 @@ test('two packed apps watch together, on a computer without Python, Node or mpv'
     const env = { SystemRoot: windows, PATH: join(windows, 'System32'), ProgramFiles: 'C:\\nothing', TEMP: tmpdir(), TMP: tmpdir(), APPDATA: folder, LOCALAPPDATA: folder, USERPROFILE: folder }
     const app = await _electron.launch({ executablePath: join(packed, 'Sofa.exe'), args: [`--user-data-dir=${folder}`], env })
     const page = await app.firstWindow()
+    // The packed app speaks the language of this computer, and can't be told to use another one
+    await page.getByRole('heading', { level: 1 }).waitFor()
+    speak((await page.evaluate(() => document.documentElement.lang)) === 'de' ? 'de' : 'en')
     expect(await app.evaluate(({ app }) => [app.isPackaged, app.getPath('userData')])).toEqual([true, folder])
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] })
     }, film)
-    await page.getByLabel('Your name').fill(name)
-    await page.getByRole('textbox', { name: 'Room' }).fill(room)
-    await press(page, 'Drop your video here')
-    await page.getByText('Your friends need the same file').waitFor()
-    await press(page, 'Take a seat')
+    await page.getByLabel(texts.start.name).fill(name)
+    await page.getByRole('textbox', { name: texts.start.room }).fill(room)
+    await press(page, texts.start.drop)
+    await page.getByText(texts.start.hint.sameFile).waitFor()
+    await press(page, texts.start.go)
     return { page, log: () => readFileSync(join(folder, 'logs/sofa.log'), 'utf8'), close: () => app.close() }
   }
   const [a, b] = await Promise.all([start('Alex'), start('Mia')])
   try {
-    for (const { page } of [a, b]) await expect(page.getByRole('listitem').filter({ hasText: 'Not ready yet' })).toHaveCount(2)
+    for (const { page } of [a, b]) await expect(page.getByRole('listitem').filter({ hasText: texts.status.notReady })).toHaveCount(2)
     expect(films()).toEqual([join(packed, 'resources/mpv/mpv.exe'), join(packed, 'resources/mpv/mpv.exe')])
-    for (const { page } of [a, b]) await press(page, 'I am ready')
-    await press(a.page, 'Start for everyone')
-    for (const { page } of [a, b]) await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+    for (const { page } of [a, b]) await press(page, texts.button.ready)
+    await press(a.page, texts.button.start)
+    for (const { page } of [a, b]) await expect(page.getByRole('button', { name: texts.button.show })).toBeVisible()
     for (const { log } of [a, b]) await expect.poll(log).toMatch(/"pause", "paused": false/)
     await a.page.waitForTimeout(3000)
     const click = (x: string, y: string): unknown[] =>

@@ -51,7 +51,9 @@ export function startBridge(profile: Profile, film: string, onEvent: (e: BridgeE
   lines(child.stdout, (line) => {
     const event = readEvent(line)
     if (!event) return log('bridge', `not an event: ${line}`)
-    if (event.event !== 'playback' && event.event !== 'users') log('bridge', line)
+    // Nobody finds out who said "enough for today", not even in here
+    const secret = event.event === 'signal' && event.kind === 'vote'
+    if (event.event !== 'playback' && event.event !== 'users' && !secret) log('bridge', line)
     if (listening) onEvent(event)
   })
   lines(child.stderr, (line) => log('syncplay', line))

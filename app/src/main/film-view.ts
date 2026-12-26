@@ -11,15 +11,14 @@ export interface Setup {
   quiet: boolean
 }
 
-const t = texts.film
-
 export function filmView(s: RoomState, setup: Setup): FilmState {
+  const t = texts.film
   const film = s.mine && readFilmName(s.mine.fileName)
   const away = s.gone.filter((g) => g.how === 'lost')
   const watching = peopleOf(s).filter((p) => p.me || s.friends[p.id]?.watching)
   return {
     words: t.words,
-    title: s.mine?.video.title ?? '',
+    title: s.mine?.video().title ?? '',
     episode: (film && episodeText(film)) ?? '',
     online: s.online,
     quiet: setup.quiet || s.profile.light,
@@ -36,6 +35,7 @@ export function filmView(s: RoomState, setup: Setup): FilmState {
 }
 
 function cardOf(s: RoomState): FilmCard | null {
+  const t = texts.film
   const time = clock(s.position)
   const card = (title: string, more: Partial<FilmCard> = {}): FilmCard => ({
     title,
@@ -69,10 +69,10 @@ function cardOf(s: RoomState): FilmCard | null {
   }
 
   if (!s.stop) return null
-  const { by, me, reason, welcome } = s.stop
+  const { by, me, reason, welcome, rewound } = s.stop
   if (welcome) return card(t.youAreBack)
   if (by === null) return card(t.stopped)
   const who = me ? s.profile.name : (s.friends[by]?.name ?? (by.replace(/_+$/, '') || by))
   const title = reason ? `${who} ${t.does[reason]}` : me ? t.youPaused : t.paused(who)
-  return card(title, { choices: me ? REASONS.map((id) => ({ id, label: t.reasons[id], on: id === reason })) : [] })
+  return card(title, { ...(rewound && reason === 'what' && { text: t.wentBack(time) }), choices: me ? REASONS.map((id) => ({ id, label: t.reasons[id], on: id === reason })) : [] })
 }

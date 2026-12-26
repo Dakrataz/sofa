@@ -5,6 +5,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, test as base, type ElectronApplication, type Page } from '@playwright/test'
+import { german } from '../../src/shared/texts.de.ts'
+import { texts } from '../../src/shared/texts.ts'
 import { FakeRoom } from './fake-room.ts'
 
 export interface Sofa {
@@ -27,10 +29,11 @@ export interface Options {
 export const here = import.meta.dirname
 
 export async function openSofa(options: Options, folder: string): Promise<Sofa> {
+  const t = (options.settings?.['language'] === 'de' ? german : texts).start
   if (options.profile !== undefined) writeFileSync(join(folder, 'profile.json'), JSON.stringify(options.profile))
   const app = await _electron.launch({
     args: [join(here, '../..')],
-    env: { ...(process.env as Record<string, string>), ...options.env, SOFA_TEST: JSON.stringify({ userData: folder, ...options.settings }) },
+    env: { ...(process.env as Record<string, string>), ...options.env, SOFA_TEST: JSON.stringify({ userData: folder, language: 'en', ...options.settings }) },
   })
   const page = await app.firstWindow()
   await page.getByRole('heading', { level: 1 }).waitFor()
@@ -44,12 +47,12 @@ export async function openSofa(options: Options, folder: string): Promise<Sofa> 
     folder,
     choose,
     async sit(name, room, file) {
-      await page.getByLabel('Your name').fill(name)
-      await page.getByRole('textbox', { name: 'Room' }).fill(room)
+      await page.getByLabel(t.name).fill(name)
+      await page.getByRole('textbox', { name: t.room }).fill(room)
       await choose(file)
-      await page.getByRole('button', { name: /Drop your video here/ }).click()
-      await page.getByText('Your friends need the same file').waitFor()
-      await page.getByRole('button', { name: 'Take a seat' }).click()
+      await page.getByRole('button', { name: t.drop }).click()
+      await page.getByText(t.hint.sameFile).waitFor()
+      await page.getByRole('button', { name: t.go }).click()
     },
   }
 }
