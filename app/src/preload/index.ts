@@ -11,6 +11,7 @@ const api: SofaApi = {
   takeSeat: (profile) => ipcRenderer.invoke(c.takeSeat, profile),
   press: (button) => ipcRenderer.send(c.press, button),
   startWithout: () => ipcRenderer.send(c.startWithout),
+  startOver: () => ipcRenderer.send(c.startOver),
   leave: () => ipcRenderer.send(c.leave),
   retry: () => ipcRenderer.send(c.retry),
   dismiss: () => ipcRenderer.send(c.dismiss),

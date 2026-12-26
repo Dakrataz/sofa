@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { BrowserWindow, type Display } from 'electron'
 import { log } from './log.ts'
-import { findMpv, folders, mpvArgs } from './settings.ts'
+import { filmFolder, findMpv, folders, mpvArgs } from './settings.ts'
 
 const PATIENCE = 20_000
 
@@ -28,7 +28,7 @@ export function warmUp(film: string, display: Display): void {
   if (process.platform !== 'win32' || !mpv || key === done) return
   stopWarmUp()
   done = key
-  for (const folder of [folders.shaders, folders.mpv, folders.logs]) mkdirSync(folder, { recursive: true })
+  for (const folder of [folders.shaders, folders.logs]) mkdirSync(folder, { recursive: true })
 
   const stage = new BrowserWindow({
     ...display.bounds,
@@ -49,8 +49,8 @@ export function warmUp(film: string, display: Display): void {
 
   const [program = '', ...first] = mpv
   // The log file belongs to the real film
-  const args = [...first, ...mpvArgs().filter((arg) => !arg.startsWith('--log-file='))]
-  const child = spawn(program, [...args, `--wid=${id}`, '--ao=null', '--no-osc', '--frames=24', '--', film], { stdio: 'ignore' })
+  const args = [...first, `--config-dir=${filmFolder}`, '--load-scripts=no', ...mpvArgs().filter((arg) => !arg.startsWith('--log-file='))]
+  const child = spawn(program, [...args, `--wid=${id}`, '--ao=null', '--frames=24', '--', film], { stdio: 'ignore' })
   const mine = { mpv: child, stage }
   running = mine
   const tooLong = setTimeout(() => child.kill(), PATIENCE)

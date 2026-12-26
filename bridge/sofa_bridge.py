@@ -50,15 +50,17 @@ def parse_args():
     p.add_argument("--room", required=True)
     p.add_argument("--mpv", required=True, help="path of the mpv program")
     p.add_argument("--file", required=True, help="the video")
+    p.add_argument("--film-folder", help="our mpv folder: its script draws chat and cards, so Syncplay draws nothing")
     p.add_argument("--hidden", action="store_true", help="keep the film out of sight and silent until the window command")
     p.add_argument("--mpv-arg", action="append", default=[], help="extra mpv option, can be repeated: --mpv-arg=--fs")
     return p.parse_args()
 
 
-def write_settings(folder):
+def write_settings(folder, own_drawing):
     """The settings nobody should have to touch."""
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "syncplay.ini")
+    syncplay_draws = str(not own_drawing)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join([
             "[client_settings]",
@@ -70,10 +72,10 @@ def write_settings(folder):
             "sharedplaylistenabled = False",
             "forceguiprompt = False",
             "[gui]",
-            "showosd = True",
+            "showosd = " + syncplay_draws,
             "showosdwarnings = False",
-            "chatinputenabled = True",
-            "chatoutputenabled = True",
+            "chatinputenabled = " + syncplay_draws,      # its text field would also take the Enter key
+            "chatoutputenabled = " + syncplay_draws,
             "[general]",
             "language = en",
             "checkforupdatesautomatically = False",
@@ -101,6 +103,8 @@ def main():
         sys.exit(3)
     if args.hidden:
         args.mpv_arg += ["--window-minimized=yes", "--mute=yes"]
+    if args.film_folder:
+        args.mpv_arg.insert(0, "--config-dir=" + os.path.abspath(args.film_folder))
     sys.path.insert(0, os.path.abspath(args.syncplay))
 
     from syncplay import constants, ui
@@ -108,7 +112,7 @@ def main():
     from syncplay.ui.consoleUI import ConsoleUI
     from syncplay.ui.ConfigurationGetter import ConfigurationGetter
 
-    settings = write_settings(args.config_dir)
+    settings = write_settings(args.config_dir, bool(args.film_folder))
     ConfigurationGetter._getConfigurationFilePath = lambda self: settings
 
     class BridgeUI(ConsoleUI):
@@ -165,7 +169,7 @@ def main():
 
     def add_client(self, client):
         original_add_client(self, client)
-        listen_in(client, constants, args.hidden)
+        listen_in(client, constants, args.hidden, bool(args.film_folder))
 
     BridgeUI.addClient = add_client
 
@@ -184,13 +188,13 @@ def screen_at(point):
     return None
 
 
-def listen_in(client, constants, hidden):
+def listen_in(client, constants, hidden, own_drawing):
     from twisted.internet import reactor, task
     from syncplay.client import SyncplayClient, UiManager
     from syncplay.players.mpv import MpvPlayer
 
     said_goodbye = set()
-    state = {"connected": False, "playback": None}
+    state = {"connected": False, "playback": None, "room_paused": None}
 
     def wrap(owner, name, before=None, after=None):
         original = getattr(owner, name)
@@ -224,6 +228,7 @@ def listen_in(client, constants, hidden):
                 emit("signal", **{"from": username, "me": username == client.getUsername(), "kind": kind, "data": data})
             return False                    # keep it out of the film
         emit("chat", **{"from": username, "me": username == client.getUsername(), "text": message})
+        return not own_drawing
     wrap(UiManager, "showChatMessage", before=on_chat)
 
     # --- people leaving: on purpose, or lost? -------------------------------
@@ -239,8 +244,22 @@ def listen_in(client, constants, hidden):
         if state["connected"] != value:
             state["connected"] = value
             emit("connection", online=value)
-    wrap(SyncplayClient, "connected", after=lambda self: set_connected(True))
-    wrap(SyncplayClient, "_performRetryStateReset", before=lambda self: set_connected(False))
+
+    def on_connected(self):
+        if state["connected"] is False and state["room_paused"] is not None:
+            unsettle()                      # back again: follow the room, like somebody who just joined
+            settle["wait_for_room"] = True
+            state["room_paused"] = None     # tell the app once more, a lot may have happened
+        set_connected(True)
+
+    def on_lost(self):
+        if state["connected"]:
+            # Syncplay wants to pause here too, but it waits for a "try number 0" that Twisted never counts: the film
+            # would just go on, alone.
+            self.onDisconnect()
+        set_connected(False)
+    wrap(SyncplayClient, "connected", after=on_connected)
+    wrap(SyncplayClient, "_performRetryStateReset", before=on_lost)
 
     # --- a new player follows the room first --------------------------------
     # Right after a file loads, mpv's own play state differs from the room's, and Syncplay would pass it
@@ -255,6 +274,14 @@ def listen_in(client, constants, hidden):
     def follow_room(self, position, paused, doSeek, setBy, messageAge):
         if not self._player:
             self._globalPaused, self._globalPosition, self._lastGlobalUpdate = paused, position, time.time()
+        # Who did it? Syncplay only writes that into its messages. The server sends it along right away.
+        settle["wait_for_room"] = False
+        me = setBy == self.getUsername()
+        if doSeek:
+            emit("jump", position=round(position, 2), by=setBy, me=me)
+        if paused != state["room_paused"]:
+            state["room_paused"] = paused
+            emit("pause", paused=bool(paused), by=setBy, me=me, position=round(position, 2))
     wrap(SyncplayClient, "updateGlobalState", before=follow_room)
     # The same goes for the position: a film that was just opened is at 0:00, and Syncplay would take that for a
     # jump of this viewer and move everybody there, back to the beginning.
@@ -263,7 +290,7 @@ def listen_in(client, constants, hidden):
     # Somebody with a shorter film may never get there. The server moves the room to whoever is furthest back, so
     # this viewer keeps reporting the room's state and has no say, until the room is at a spot this film has.
     TRIES = 5
-    settle = {"until": None, "tries": 0, "done": False, "there": False}
+    settle = {"until": None, "tries": 0, "done": False, "there": False, "wait_for_room": False}
 
     def unsettle():
         settle.update(until=None, tries=0, done=False, there=False)
@@ -280,6 +307,8 @@ def listen_in(client, constants, hidden):
 
     def update_player_status(self, paused, position):
         player = self._player
+        if settle["wait_for_room"]:
+            return original_update(self, paused, position)     # connected again, but the server has not told us yet
         if player and not getattr(player, "_fileIsLoaded", lambda: True)():
             unsettle()
         elif not settle["there"]:
@@ -299,6 +328,7 @@ def listen_in(client, constants, hidden):
                 if not settle["done"]:
                     settle["done"] = True
                     emit("player_ready")
+                    push_film()
         if not settle["there"] and self._lastGlobalUpdate:
             room = self.getGlobalPaused()
             if settle["until"] is not None and paused != room and not settle["done"] and hasattr(player, "_setProperty"):
@@ -308,12 +338,37 @@ def listen_in(client, constants, hidden):
         return original_update(self, paused, position)
     SyncplayClient.updatePlayerStatus = update_player_status
 
+    # --- our own script in mpv, which draws everything on top of the film ----
+    # It uses the connection that Syncplay already has: a second one would break Syncplay.
+    film = {"state": None}
+
+    def push_film():
+        if own_drawing and film["state"] is not None and client._player and settle["done"]:
+            try:
+                client._player._listener.mpvpipe.command("script-message-to", "sofa", "state", film["state"])
+            except Exception as e:
+                emit("log", level="error", text="our script in mpv does not answer: {!r}".format(e))
+
+    def set_film(c):
+        film["state"] = json.dumps(c["state"], ensure_ascii=False)
+        push_film()                         # too early? Then player_ready sends the latest one
+
+    def on_script_message(event):
+        args = event.get("args") or []
+        if len(args) == 2 and args[0] == "sofa-app":
+            try:
+                said = json.loads(args[1])
+                emit("film", action=str(said["action"]), data=said.get("data"))
+            except (ValueError, TypeError, KeyError) as e:
+                emit("log", level="error", text="our script said something odd: {!r}".format(e))
+
     # --- the film itself ----------------------------------------------------
     def before_first_file(self):
         def on_end(event):
             if event.get("reason") == "error":
                 fail("file_unreadable")
         self._listener.mpvpipe.bind_event("end-file", on_end)
+        self._listener.mpvpipe.bind_event("client-message", on_script_message)
         if hidden:
             # mpv 0.42 ignores this one at the start when it starts minimized
             self._setProperty("show-in-taskbar", "no")
@@ -412,6 +467,7 @@ def listen_in(client, constants, hidden):
         "signal": lambda c: signal(str(c["kind"]), c.get("data")),
         "window": when_settled(window),
         "load": lambda c: load(c),
+        "film": set_film,
         "users": lambda c: client.showUserList(),
         "quit": lambda c: quit_politely(),
     }

@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
@@ -30,13 +30,12 @@ interface Film {
   rect: [number, number, number, number]
 }
 
-const test = base.extend<{ open: (name: string, settings?: Record<string, unknown>) => Promise<Sofa>; tag: string }>({
+const test = base.extend<{ open: (name: string, settings?: Record<string, unknown>, folder?: string) => Promise<Sofa>; tag: string }>({
   tag: async ({}, use) => use(`T${process.pid}${Date.now() % 100_000}`),
   open: async ({ tag }, use) => {
     const opened: Sofa[] = []
     const folders: string[] = []
-    await use(async (name, settings = {}) => {
-      const folder = mkdtempSync(join(tmpdir(), 'sofa-real-'))
+    await use(async (name, settings = {}, folder = mkdtempSync(join(tmpdir(), 'sofa-real-'))) => {
       folders.push(folder)
       const title = `--title=${tag}-${name}|\${=time-pos}|\${pause}|\${fullscreen}|\${mute}|\${show-in-taskbar}`
       const sofa = await openSofa({ settings: { mpvArgs: [title, '--volume=0'], ...settings } }, folder)
@@ -72,6 +71,35 @@ async function server(port: number): Promise<() => void> {
     })
   await expect.poll(answers).toBe(true)
   return () => child.kill()
+}
+
+/** A network cable that can be pulled: nothing gets through any more, and nobody is told. */
+async function cable(to: number): Promise<{ port: number; pull: () => void; plugIn: () => void }> {
+  let pulled = false
+  const old = new Set<Socket>()
+  const relay = createServer((near) => {
+    if (pulled) return near.destroy()
+    const far = connect(to, '127.0.0.1')
+    for (const [from, other] of [[near, far], [far, near]] as const) {
+      old.add(from)
+      from.on('data', (data) => dead.has(from) || other.write(data))
+      from.on('close', () => dead.has(from) || other.destroy())
+      from.on('error', () => {})
+    }
+  })
+  const dead = new Set<Socket>()
+  await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve))
+  relay.unref()
+  return {
+    port: (relay.address() as { port: number }).port,
+    pull: () => {
+      pulled = true
+      for (const socket of old) dead.add(socket)
+    },
+    plugIn: () => {
+      pulled = false
+    },
+  }
 }
 
 const press = (page: Page, name: string): Promise<void> => page.getByRole('button', { name }).click()
@@ -165,6 +193,98 @@ test('two apps, from the start screen to a synced film and on to the next episod
     // Quitting leaves nothing behind
     await Promise.all([a.app.close(), b.app.close()])
     await expect.poll(() => Object.keys(films(tag))).toEqual([])
+  } finally {
+    stop()
+  }
+})
+
+test('two apps, on top of the film: buttons, cards, a pulled cable, and the next day', async ({ open, tag }) => {
+  test.skip(!windowsOnly, 'presses the buttons with Windows functions')
+  const long = film('Paper Birds - 03.mkv', 180)
+  const port = 19900 + (process.pid % 90)
+  const stop = await server(port)
+  try {
+    const line = await cable(port)
+    const [a, b] = await Promise.all([open('Alex', { server: `127.0.0.1:${port}` }), open('Mia', { server: `127.0.0.1:${line.port}` })])
+    await Promise.all([a.sit('Alex', 'friday-anime', long), b.sit('Mia', 'friday-anime', long)])
+    for (const { page } of [a, b]) for (const name of ['Alex', 'Mia']) await expect(seat(page, name)).toContainText('Not ready yet')
+    for (const { folder } of [a, b]) await expect.poll(() => readFileSync(join(folder, 'logs/sofa.log'), 'utf8')).toContain('warm-up for')
+    for (const { page } of [a, b]) await press(page, 'I am ready')
+    await press(a.page, 'Start for everyone')
+    for (const { page } of [a, b]) await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+    await expect.poll(() => films(tag)['Mia']?.time).toBeGreaterThan(1)
+
+    const at = (who: string, x: string, y: string): void => void films(`${tag}-${who}`, 'press', x, y)
+    const both = (): Film[] => Object.values(films(tag))
+    const apart = (): number => Math.abs((films(tag)['Alex']?.time ?? 0) - (films(tag)['Mia']?.time ?? 99))
+    const PLAY = ['M0', 'B43'] as const
+    const MORE = ['M74', 'B43'] as const
+    const FIRST_ON_CARD = ['M-180', 'B220'] as const
+
+    // The film's own buttons work for everybody
+    at('Mia', ...PLAY)
+    await expect.poll(() => both().map((f) => f.paused)).toEqual([true, true])
+    await a.page.waitForTimeout(800)
+    for (let i = 0; i < 4; i++) {
+      at('Alex', ...MORE)
+      await a.page.waitForTimeout(300)
+    }
+    await expect.poll(() => films(tag)['Mia']?.time).toBeGreaterThan(40)
+    expect(apart()).toBeLessThan(0.5)
+    // Whoever did not pause can carry on, with the card
+    at('Alex', ...FIRST_ON_CARD)
+    await expect.poll(() => both().map((f) => f.paused)).toEqual([false, false])
+    await a.page.waitForTimeout(1500)
+    expect(apart()).toBeLessThan(0.5)
+
+    // Writing. The letters must not press buttons ("m" is the sound, "f" the window)
+    films(`${tag}-Mia`, 'keys', 'RETURN', 'F', 'M', 'SPACE', 'H', 'I', 'RETURN')
+    await expect.poll(() => readFileSync(join(a.folder, 'logs/sofa.log'), 'utf8')).toContain('fm hi')
+    expect(films(tag)['Mia']).toMatchObject({ fullscreen: true, muted: false, paused: false })
+
+    // Somebody pulls the cable: both films stop
+    line.pull()
+    const pulled = Date.now()
+    await expect.poll(() => both().map((f) => f.paused), { timeout: 25_000 }).toEqual([true, true])
+    console.log(`both films stopped ${((Date.now() - pulled) / 1000).toFixed(1)} s after the cable was pulled`)
+    await expect(a.page.getByText('Mia lost connection.')).toBeVisible()
+    at('Mia', ...PLAY) // alone? No.
+    await a.page.waitForTimeout(700)
+    expect(films(tag)['Mia']?.paused).toBe(true)
+    at('Alex', 'M59', 'B220') // Watch without Mia
+    await expect.poll(() => films(tag)['Alex']?.paused).toBe(false)
+    expect(films(tag)['Mia']?.paused).toBe(true)
+    line.plugIn()
+    await expect.poll(() => films(tag)['Mia']?.paused, { timeout: 30_000 }).toBe(false)
+    await a.page.waitForTimeout(2500)
+    console.log('after the cable:', JSON.stringify(films(tag)))
+    expect(both().map((f) => f.paused)).toEqual([false, false])
+    expect(apart()).toBeLessThan(0.5)
+
+    // Back to the sofa, with the arrow. The buttons are hidden by now, a click on the picture shows them
+    at('Alex', 'M0', 'T250')
+    await a.page.waitForTimeout(400)
+    expect(both().map((f) => f.paused)).toEqual([false, false])
+    at('Alex', 'L53', 'T43')
+    await expect(a.page.getByText('You closed the film. It is stopped for everyone.')).toBeVisible()
+    await expect.poll(() => both().map((f) => f.paused)).toEqual([true, true])
+    expect(films(tag)['Alex']).toMatchObject({ minimized: true, muted: true, taskbar: false })
+    expect(films(tag)['Mia']).toMatchObject({ minimized: false, fullscreen: true })
+    const spot = films(tag)['Mia']?.time ?? 0
+    expect(spot).toBeGreaterThan(40)
+    const folder = a.folder
+    await Promise.all([a.app.close(), b.app.close()])
+    await expect.poll(() => Object.keys(films(tag))).toEqual([])
+
+    // The next day, alone in an empty room
+    const next = await open('Alex', { server: `127.0.0.1:${port}` }, folder)
+    await next.sit('Alex', 'friday-anime', long)
+    await expect(next.page.getByRole('button', { name: 'Start from the beginning' })).toBeVisible()
+    await expect.poll(() => Math.abs((films(tag)['Alex']?.time ?? 0) - spot)).toBeLessThan(6)
+    console.log('stopped at', spot, 'and carries on at', films(tag)['Alex']?.time)
+    await press(next.page, 'Start from the beginning')
+    await expect.poll(() => films(tag)['Alex']?.time).toBeLessThan(0.5)
+    expect(films(tag)['Alex']?.paused).toBe(true)
   } finally {
     stop()
   }

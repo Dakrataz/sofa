@@ -26,6 +26,9 @@
         <span>{room.subtitle}</span>
         {#if room.phase === 'waiting'}
           <button class="link" onclick={onchoose}>{t.otherVideo}</button>
+          {#if room.canStartOver}
+            <button class="link" onclick={() => window.sofa.startOver()}>{t.startOver}</button>
+          {/if}
         {/if}
       </div>
     </div>

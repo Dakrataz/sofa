@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,7 +32,8 @@ class Viewer:
             [sys.executable, os.path.join(HERE, "sofa_bridge.py"), "--syncplay", a.syncplay,
              "--config-dir", os.path.join(tmp, name), "--host", other.get("host", "127.0.0.1:%d" % PORT), "--name", name,
              "--room", other.get("room", "friday-anime"), "--mpv", other.get("mpv", a.mpv), "--file", other.get("video", a.video),
-             "--mpv-arg=--vo=null", "--mpv-arg=--ao=null", "--mpv-arg=--no-config",
+             "--mpv-arg=--vo=null", "--mpv-arg=--ao=null",
+             *(["--film-folder", other["film_folder"]] if "film_folder" in other else ["--mpv-arg=--no-config"]),
              "--mpv-arg=--script-opts=viewer=%s-%d" % (name, os.getpid())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, encoding="utf-8",
             start_new_session=os.name != "nt")
@@ -66,6 +68,46 @@ class Viewer:
     def position(self):
         t, e = [x for x in self.events if x[1]["event"] == "playback"][-1]
         return e["position"] + (0 if e["paused"] else time.time() - t)
+
+
+class Cable:
+    """Sits between one viewer and the server. Pull it out, and everything is swallowed without a word."""
+    def __init__(self):
+        self.out = False
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.host = "127.0.0.1:%d" % self.server.getsockname()[1]
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        while True:
+            viewer, _ = self.server.accept()
+            if self.out:
+                continue
+            server = socket.create_connection(("127.0.0.1", PORT))
+            for ends in ((viewer, server), (server, viewer)):
+                threading.Thread(target=self._carry, args=ends, daemon=True).start()
+
+    def _carry(self, a, b):
+        try:
+            while data := a.recv(65536):
+                if not self.out:
+                    b.sendall(data)
+        except OSError:
+            pass
+        if not self.out:
+            for s in (a, b):
+                s.close()
+
+
+def film_folder(tmp):
+    """Stands in for film/: a script that answers whatever the app sends."""
+    folder = os.path.join(tmp, "film")
+    os.makedirs(os.path.join(folder, "scripts"))
+    with open(os.path.join(folder, "scripts", "sofa.lua"), "w") as f:
+        f.write("""mp.register_script_message('state', function(json)
+            mp.commandv('script-message', 'sofa-app', '{"action":"echo","data":' .. json .. '}')
+        end)""")
+    return folder
 
 
 def users(names, **want):
@@ -129,7 +171,6 @@ def main():
     p.add_argument("--mpv", default="mpv")
     p.add_argument("--video", required=True)
     p.add_argument("--port", type=int, default=PORT, help="another one for each test that runs at the same time")
-    p.add_argument("--skip-frozen", action="store_true", help="skip the slow test of a silently dead line")
     a = p.parse_args()
     a.syncplay, a.video = os.path.abspath(a.syncplay), os.path.abspath(a.video)
     globals()["PORT"] = a.port
@@ -154,7 +195,9 @@ def main():
     def ok(text): print("  ok  " + text)
 
     try:
-        alex, mia, theo = viewers = [Viewer(n, a, tmp) for n in ("Alex", "Mia", "Theo")]
+        cable = Cable()
+        folder = film_folder(tmp)
+        alex, mia, theo = viewers = [Viewer("Alex", a, tmp, film_folder=folder), Viewer("Mia", a, tmp), Viewer("Theo", a, tmp, host=cable.host)]
         everyone = ["Alex", "Mia", "Theo"]
         for v in viewers:
             v.wait(lambda e: e["event"] == "connection" and e["online"], timeout=30)
@@ -187,12 +230,16 @@ def main():
         mia.send("pause")
         slowest = max(v.wait(is_paused, m)[0] for v, m in zip(viewers, marks)) - t0
         ok("one pauses, all pause (after %.2f s at most)" % slowest)
+        slowest = max(v.wait(lambda e: e["event"] == "pause" and e["paused"] and e["by"] == "Mia" and e["me"] == (v is mia) and e["position"] > 0, m)[0]
+                      for v, m in zip(viewers, marks)) - t0
+        ok("and everybody knows who it was (after %.2f s at most)" % slowest)
 
         marks = [v.mark() for v in viewers]
         theo.send("seek", position=60)
         for v, m in zip(viewers, marks):
             v.wait(lambda e: e["event"] == "playback" and abs(e["position"] - 60) < 2, m)
-        ok("one jumps, all jump")
+            v.wait(lambda e: e["event"] == "jump" and abs(e["position"] - 60) < 2 and e["by"] == "Theo" and e["me"] == (v is theo), m)
+        ok("one jumps, all jump, and everybody knows who it was")
 
         m = mia.mark()
         alex.send("chat", text="Grüße vom Sofa 🍿")
@@ -212,25 +259,38 @@ def main():
             v.wait(is_playing, m)
         ok("another person can carry on")
 
-        if not a.skip_frozen and hasattr(signal, "SIGSTOP"):
-            marks = [alex.mark(), mia.mark()]
-            t0 = time.time()
-            os.killpg(theo.p.pid, signal.SIGSTOP)     # like pulling the network cable: no goodbye at all
-            for v, m in zip((alex, mia), marks):
-                t, e = v.wait(lambda e: e["event"] == "user_gone" and e["name"] == "Theo", m, timeout=30)
-                assert e["reason"] == "lost", e
-                v.wait(is_paused, m)
-            ok("Theo's line dies: noticed after %.1f s, film pauses, reason is 'lost'" % (t - t0))
-            marks = [alex.mark(), mia.mark()]
-            os.killpg(theo.p.pid, signal.SIGCONT)
-            for v, m in zip((alex, mia), marks):
-                v.wait(users(everyone), m, timeout=40)
-            ok("Theo comes back by himself")
-            marks = [v.mark() for v in viewers]
-            alex.send("play")
-            for v, m in zip(viewers, marks):
-                v.wait(is_playing, m, timeout=20)
-            ok("and the film carries on for all three")
+        marks = [v.mark() for v in viewers]
+        t0 = time.time()
+        cable.out = True                              # no goodbye at all
+        for v, m in zip((alex, mia), marks):
+            t, e = v.wait(lambda e: e["event"] == "user_gone" and e["name"] == "Theo", m, timeout=30)
+            assert e["reason"] == "lost", e
+            v.wait(is_paused, m)
+        ok("Theo's cable is pulled: noticed after %.1f s, film pauses, reason is 'lost'" % (t - t0))
+        theo.wait(lambda e: e["event"] == "connection" and not e["online"], marks[2], timeout=30)
+        theo.wait(is_paused, marks[2], timeout=3)
+        ok("Theo's own film does not go on alone")
+        spot = alex.position()
+        marks = [v.mark() for v in viewers]
+        cable.out = False
+        for v, m in zip((alex, mia), marks):
+            v.wait(users(everyone), m, timeout=40)
+        theo.wait(lambda e: e["event"] == "player_ready", marks[2], timeout=10)
+        time.sleep(1.5)
+        assert all(abs(v.position() - spot) < 1 for v in viewers), ("moved", spot, [v.position() for v in viewers])
+        assert not [e for v, m in zip(viewers, marks) for _, e in v.events[m:] if is_playing(e)], "the film started by itself"
+        ok("Theo comes back by himself, to the same spot, and the film waits")
+        marks = [v.mark() for v in viewers]
+        alex.send("play")
+        for v, m in zip(viewers, marks):
+            v.wait(is_playing, m, timeout=20)
+        ok("and the film carries on for all three")
+
+        for state in ({"text": "Häß, \"日本\" 😀 {\\an8}"}, {"text": "second"}):
+            m = alex.mark()
+            alex.send("film", state=state)
+            alex.wait(lambda e: e["event"] == "film" and e["action"] == "echo" and e["data"] == state, m, timeout=5)
+        ok("the app and our script in mpv can talk")
 
         m = alex.mark()
         time.sleep(1)

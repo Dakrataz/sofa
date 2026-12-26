@@ -1,8 +1,9 @@
 /** Carries out what room.ts decides: bridge, timers, windows. */
-import type { AppState, ProblemCode, Profile } from '../shared/types.ts'
+import type { AppState, Languages, ProblemCode, Profile } from '../shared/types.ts'
 import type { Bridge } from './bridge.ts'
+import { filmView, type Setup } from './film-view.ts'
 import type { BridgeEvent } from './protocol.ts'
-import { emptyRoom, step, view, type Effect, type Input, type RoomState, type Timer } from './room.ts'
+import { emptyRoom, seated, step, view, type Effect, type Input, type MyVideo, type RoomState, type Timer } from './room.ts'
 
 export interface World {
   startBridge(profile: Profile, film: string, onEvent: (e: BridgeEvent) => void, onEnd: () => void): Bridge
@@ -12,6 +13,17 @@ export interface World {
   diagnose(): Promise<ProblemCode>
   changed(state: AppState): void
   problem(code: ProblemCode): void
+  rememberPlace(film: MyVideo): void
+  rememberLanguages(languages: Languages): void
+}
+
+export interface Me {
+  profile: Profile
+  languages: Languages
+  /** made up new each time Sofa starts */
+  session: string
+  /** asked once Electron is ready */
+  setup: () => Setup
 }
 
 export class Runner {
@@ -19,9 +31,13 @@ export class Runner {
   #bridge: Bridge | null = null
   #timers = new Map<Timer, NodeJS.Timeout>()
   #world: World
+  #setup: () => Setup
+  /** what the film window knows already */
+  #shown = ''
 
-  constructor(profile: Profile, world: World) {
-    this.#state = emptyRoom(profile)
+  constructor(me: Me, world: World) {
+    this.#state = { ...emptyRoom(me.profile), languages: me.languages, session: me.session }
+    this.#setup = me.setup
     this.#world = world
   }
 
@@ -46,6 +62,16 @@ export class Runner {
     if (next.problem && next.problem !== before) this.#world.problem(next.problem)
     for (const effect of effects) this.#carryOut(effect)
     if (changed) this.#world.changed(this.view)
+    this.#showOnFilm()
+  }
+
+  #showOnFilm(): void {
+    if (!this.#bridge || !(seated(this.#state) || this.#state.phase === 'seating')) return
+    const state = filmView(this.#state, this.#setup())
+    const text = JSON.stringify(state)
+    if (text === this.#shown) return
+    this.#shown = text
+    this.#bridge.send({ cmd: 'film', state })
   }
 
   async close(): Promise<void> {
@@ -60,6 +86,7 @@ export class Runner {
     switch (effect.do) {
       case 'startBridge': {
         void this.#bridge?.stop()
+        this.#shown = ''
         const { profile, mine } = this.#state
         if (!mine) return
         this.#bridge = this.#world.startBridge(
@@ -90,6 +117,12 @@ export class Runner {
       }
       case 'focusApp':
         this.#world.focusApp()
+        return
+      case 'rememberPlace':
+        if (this.#state.mine) this.#world.rememberPlace(this.#state.mine)
+        return
+      case 'rememberLanguages':
+        this.#world.rememberLanguages(this.#state.languages)
         return
       case 'diagnose':
         void this.#world.diagnose().then((code) => {

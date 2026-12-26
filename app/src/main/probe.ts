@@ -33,6 +33,8 @@ export async function readVideo(path: string): Promise<MyVideo | 'unreadable' | 
   return {
     path,
     fileName,
+    duration: Number(duration) || 0,
+    place: null,
     video: {
       title: name.title,
       episode: episodeText(name),

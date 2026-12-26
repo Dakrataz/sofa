@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream'
 import type { Profile } from '../shared/types.ts'
 import { log } from './log.ts'
 import { readEvent, type BridgeCommand, type BridgeEvent } from './protocol.ts'
-import { bridgeCommand, findMpv, folders, mpvArgs, server } from './settings.ts'
+import { bridgeCommand, filmFolder, findMpv, folders, mpvArgs, server } from './settings.ts'
 
 export interface Bridge {
   send(command: BridgeCommand): void
@@ -29,7 +29,7 @@ export function startBridge(profile: Profile, film: string, onEvent: (e: BridgeE
     ...first,
     ...['--config-dir', folders.syncplay, '--host', server, `--name=${profile.name}`, `--room=${profile.room}`],
     // Without mpv the bridge still starts, and reports it in its own words
-    ...['--mpv', findMpv()?.[0] ?? 'mpv', '--file', film, '--hidden'],
+    ...['--mpv', findMpv()?.[0] ?? 'mpv', '--file', film, '--film-folder', filmFolder, '--hidden'],
     ...mpvArgs().map((arg) => `--mpv-arg=${arg}`),
   ]
   log('app', `starting the bridge: ${program} ${first.join(' ')}`)

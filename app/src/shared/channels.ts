@@ -7,6 +7,7 @@ export const channels = {
   takeSeat: 'room:sit',
   press: 'room:press',
   startWithout: 'room:start-without',
+  startOver: 'room:start-over',
   leave: 'room:leave',
   retry: 'room:retry',
   dismiss: 'room:dismiss',

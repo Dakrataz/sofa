@@ -30,7 +30,6 @@ export const knownHost = testSettings.knownHost ?? 'example.com'
 export const folders = {
   logs: join(app.getPath('userData'), 'logs'),
   syncplay: join(app.getPath('userData'), 'syncplay'),
-  mpv: join(app.getPath('userData'), 'mpv'),
   shaders: join(app.getPath('userData'), 'shaders'),
 }
 
@@ -54,13 +53,12 @@ export function findMpv(): string[] | null {
   return found ? [found] : null
 }
 
-/** Film options for now. Milestone 2 moves them to our own mpv.conf. */
+/** Our mpv settings, fonts and the script that draws on top of the film. mpv only reads in here. */
+export const filmFolder = join(project, 'film')
+
+/** Only what depends on this computer. Everything else is in film/mpv.conf. */
 export const mpvArgs = (): string[] => [
-  `--config-dir=${folders.mpv}`,
   `--gpu-shader-cache-dir=${folders.shaders}`,
   `--log-file=${join(folders.logs, 'mpv.log')}`,
-  '--hwdec=auto',
-  '--profile=high-quality',
-  '--title=Sofa',
   ...(testSettings.mpvArgs ?? []),
 ]

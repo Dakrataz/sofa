@@ -1,5 +1,5 @@
 /** Every sentence people see. Short, friendly, simple English. German comes later, in this file only. */
-import type { MainButton, ProblemCode } from './types.ts'
+import type { MainButton, ProblemCode, Reason } from './types.ts'
 
 const list = (names: string[]): string =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
@@ -40,6 +40,7 @@ export const texts = {
     otherVideo: 'Choose another video',
     startWithout: (names: string[]) => `Start without ${names.length > 2 ? `${names.length} friends` : list(names)}`,
     carriesOn: (time: string) => `carries on from ${time}`,
+    startOver: 'Start from the beginning',
     running: 'The film is already running.',
     filmOpen: 'The film is open in its own window.',
   },
@@ -71,6 +72,53 @@ export const texts = {
     offline: 'Lost the connection. Trying again.',
     reloading: 'Getting your video ready.',
     notCopied: 'That did not work. Please try again.',
+  },
+
+  /** On top of the film. In `words`, %d is a number that the film window fills in. */
+  film: {
+    words: {
+      write: 'Write to everyone',
+      sound: 'Sound',
+      muted: 'Muted',
+      subtitles: 'Subtitles',
+      language: 'Language',
+      chat: 'Chat',
+      window: 'Window',
+      fullscreen: 'Full screen',
+      off: 'Off',
+      onlyYou: 'Only changes it for you.',
+      more: 'More (%d of %d)',
+      track: 'Track %d',
+      signs: 'only signs',
+      volume: 'Volume %d',
+    },
+    offline: 'Offline',
+    stoppedAt: (time: string) => `The film is stopped for everyone at ${time}.`,
+    youPaused: 'You paused for everyone',
+    paused: (name: string) => `${name} paused for everyone`,
+    stopped: 'The film is stopped',
+    carryOn: 'Carry on together',
+    reasons: { snacks: 'Snacks', toilet: 'Toilet break', phone: 'Phone call', what: 'Wait, what happened?' },
+    /** after a name */
+    does: {
+      snacks: 'is getting snacks',
+      toilet: 'is on the toilet',
+      phone: 'is on the phone',
+      what: 'is confused',
+      sofa: 'went back to the sofa',
+    } satisfies Record<Reason, string>,
+    lost: (names: string[]) => `${list(names)} lost connection`,
+    waitFor: (names: string[]) => `Wait for ${names.length > 2 ? 'them' : list(names)}`,
+    waiting: (names: string[]) => `Waiting for ${names.length > 2 ? 'them' : list(names)}`,
+    without: (names: string[]) => `Watch without ${names.length > 2 ? 'them' : list(names)}`,
+    back: (names: string[]) => `${list(names)} ${names.length > 1 ? 'are' : 'is'} back`,
+    left: (names: string[]) => `${list(names)} left the film`,
+    youLost: 'You lost connection',
+    tryingAgain: (time: string) => `We are trying to get you back. Your film waits at ${time}.`,
+    youAreBack: 'You are back',
+    jumped: (time: string) => `jumped to ${time}`,
+    isHere: 'is here',
+    isBack: 'is back',
   },
 
   invite: (room: string) => `Come and watch with me! Open Sofa and paste this into "Room":\nRoom: ${room}`,

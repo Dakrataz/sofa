@@ -2,6 +2,7 @@
 import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { createInterface } from 'node:readline'
 import type { BridgeCommand, BridgeEvent, BridgeUser } from '../../src/main/protocol.ts'
+import type { FilmState } from '../../src/shared/types.ts'
 
 export class Member {
   name = ''
@@ -21,6 +22,15 @@ export class Member {
   }
   sent(cmd: BridgeCommand['cmd']): BridgeCommand[] {
     return this.commands.filter((c) => c.cmd === cmd)
+  }
+  /** what this member sees on top of the film */
+  get film(): FilmState | undefined {
+    const last = this.commands.findLast((c) => c.cmd === 'film')
+    return last?.cmd === 'film' ? last.state : undefined
+  }
+  /** presses something on top of the film */
+  press(action: string, data?: unknown): void {
+    this.send({ event: 'film', action, data })
   }
 }
 
@@ -64,16 +74,20 @@ export class FakeRoom {
       me.send({ event: 'users', users })
     }
   }
-  play(paused: boolean, position = this.position): void {
+  play(paused: boolean, position = this.position, by: Member | null = null): void {
+    const changed = paused !== this.paused
     this.paused = paused
     this.position = position
-    for (const m of this.members) m.send({ event: 'playback', paused, position })
+    for (const m of this.members) {
+      if (changed) m.send({ event: 'pause', paused, by: by?.name ?? null, me: m === by, position })
+      m.send({ event: 'playback', paused, position })
+    }
   }
   gone(who: Member, reason: 'left' | 'lost'): void {
     this.members = this.members.filter((m) => m !== who)
     for (const m of this.members) m.send({ event: 'user_gone', name: who.name, reason })
     this.update()
-    this.play(true)
+    this.play(true, this.position, who)
   }
 
   #length = (m: Member): number => (m.file && this.durations[m.file]) || m.duration
@@ -106,6 +120,7 @@ export class FakeRoom {
         this.members.push(me)
         me.send({ event: 'connection', online: true })
         this.update()
+        me.send({ event: 'pause', paused: this.paused, by: null, me: false, position: this.position })
         this.#loaded(me)
         return
       }
@@ -114,9 +129,13 @@ export class FakeRoom {
       if (c.cmd === 'ready') me.ready = c.value
       if (c.cmd === 'ready') this.update()
       if (c.cmd === 'signal') this.signal(me, c.kind, c.data)
-      if (c.cmd === 'play') this.play(false)
-      if (c.cmd === 'pause') this.play(true)
-      if (c.cmd === 'seek') this.play(this.paused, c.position)
+      if (c.cmd === 'chat') for (const m of this.members) m.send({ event: 'chat', from: me.name, me: m === me, text: c.text })
+      if (c.cmd === 'play') this.play(false, this.position, me)
+      if (c.cmd === 'pause') this.play(true, this.position, me)
+      if (c.cmd === 'seek') {
+        for (const m of this.members) m.send({ event: 'jump', position: c.position, by: me.name, me: m === me })
+        this.play(this.paused, c.position, me)
+      }
       if (c.cmd === 'load') {
         me.file = c.file.replace(/^.*[\\/]/, '')
         if (c.from_start) this.play(true, 0)

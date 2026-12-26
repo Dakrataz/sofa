@@ -1,13 +1,16 @@
+import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { channels as c } from '../shared/channels.ts'
+import { homeLanguages, languageNames } from '../shared/languages.ts'
 import { invite } from '../shared/rooms.ts'
 import { texts } from '../shared/texts.ts'
 import type { MainButton, VideoResult } from '../shared/types.ts'
 import { startBridge } from './bridge.ts'
 import { whatIsWrong } from './internet.ts'
 import { log } from './log.ts'
+import { lastLanguages, placeOf, saveLanguages, savePlace } from './memory.ts'
 import { readVideo } from './probe.ts'
 import { freshRoom, loadProfile, saveProfile, tidyProfile } from './profile.ts'
 import { Runner } from './runner.ts'
@@ -20,7 +23,18 @@ const page = join(import.meta.dirname, '../renderer/index.html')
 
 let win: BrowserWindow | null = null
 
-const runner = new Runner(loadProfile(), {
+const me = {
+  profile: loadProfile(),
+  languages: lastLanguages(),
+  session: randomInt(36 ** 5).toString(36),
+  setup: () => ({
+    home: homeLanguages(app.getPreferredSystemLanguages()),
+    names: languageNames(),
+    quiet: systemPreferences.getAnimationSettings().prefersReducedMotion,
+  }),
+}
+
+const runner = new Runner(me, {
   startBridge,
   filmScreen() {
     if (!win) return undefined
@@ -40,6 +54,8 @@ const runner = new Runner(loadProfile(), {
   diagnose: whatIsWrong,
   changed: (state) => win?.webContents.send(c.state, state),
   problem: (code) => log('problem', code),
+  rememberPlace: ({ fileName, duration, place }) => savePlace(fileName, duration, place),
+  rememberLanguages: saveLanguages,
 })
 
 async function useVideo(path: string): Promise<VideoResult> {
@@ -47,7 +63,7 @@ async function useVideo(path: string): Promise<VideoResult> {
   if (mine === 'player_missing') runner.handle({ type: 'problem', code: mine })
   if (mine === 'unreadable') runner.handle({ type: 'badVideo' })
   if (typeof mine === 'string') return { ok: false, reason: mine }
-  runner.handle({ type: 'video', mine })
+  runner.handle({ type: 'video', mine: { ...mine, place: placeOf(mine.fileName, mine.duration) } })
   if (win) warmUp(path, screen.getDisplayMatching(win.getBounds()))
   return { ok: true, video: mine.video }
 }
@@ -97,6 +113,7 @@ function listen(): void {
     if (known) runner.handle({ type: 'press', button: known })
   })
   hear(c.startWithout, () => runner.handle({ type: 'startWithout' }))
+  hear(c.startOver, () => runner.handle({ type: 'startOver' }))
   hear(c.leave, () => runner.handle({ type: 'leave' }))
   hear(c.retry, () => runner.handle({ type: 'retry' }))
   hear(c.dismiss, () => runner.handle({ type: 'dismiss' }))

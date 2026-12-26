@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type Sofa } from './sofa.ts'
 
@@ -180,4 +183,71 @@ test('works with the keyboard alone', async ({ open, room }) => {
   await page.keyboard.press('Space')
   await expect(page.getByRole('button', { name: 'Start for everyone' })).toBeEnabled()
   expect(room.members[0]?.ready).toBe(true)
+})
+
+test('what happens on top of the film', async ({ open, room }) => {
+  const [a, b] = await two(open)
+  const [alex, mia] = room.members
+  if (!alex || !mia) throw new Error('nobody is here')
+  for (const { page } of [a, b]) await press(page, 'I am ready')
+  await press(a.page, 'Start for everyone')
+  await expect(b.page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+  await expect.poll(() => alex.film?.people).toEqual([{ look: 0, plate: 'Alex', away: false }, { look: 3, plate: 'Mia', away: false }])
+  expect(alex.film).toMatchObject({ title: 'Harbour of Paper Birds', episode: 'Episode 4', online: true, card: null })
+  expect(alex.film?.languages.names).toMatchObject({ de: 'German' })
+  expect(alex.film?.languages.home.at(-1)).toBe('en')
+
+  room.play(true, 522, mia)
+  await expect.poll(() => alex.film?.card).toMatchObject({ title: 'Mia paused for everyone', text: 'The film is stopped for everyone at 08:42.', choices: [] })
+  await expect.poll(() => mia.film?.card).toMatchObject({ title: 'You paused for everyone' })
+  mia.press('card', 'snacks')
+  for (const m of [alex, mia]) await expect.poll(() => m.film?.card?.title).toBe('Mia is getting snacks')
+  mia.press('chat', 'popcorn?')
+  await expect.poll(() => alex.film?.chat.map((l) => `${l.who}: ${l.text}`)).toEqual(['Mia: is getting snacks', 'Mia: popcorn?'])
+  mia.press('react', 5)
+  await expect.poll(() => alex.film?.pop).toMatchObject({ kind: 5, who: 'Mia' })
+  alex.press('card', 'carry_on')
+  for (const m of [alex, mia]) await expect.poll(() => m.film?.card).toBeNull()
+  expect(room.paused).toBe(false)
+
+  alex.press('back')
+  await sees(a.page, 'You closed the film. It is stopped for everyone.')
+  expect(alex.commands).toContainEqual({ cmd: 'window', visible: false })
+  await expect.poll(() => mia.film?.card?.title).toBe('Alex went back to the sofa')
+  expect(room.paused).toBe(true)
+
+  await press(a.page, 'Join the film')
+  await expect.poll(() => alex.film?.card?.title).toBe('The film is stopped')
+  room.gone(mia, 'lost')
+  await expect.poll(() => alex.film?.card).toMatchObject({ title: 'Mia lost connection', picture: 'cable' })
+})
+
+test('knows the next day where the film stopped, and the languages', async ({ open, room }) => {
+  const folder = mkdtempSync(join(tmpdir(), 'sofa-memory-'))
+  try {
+    const first = await open({ folder })
+    await first.sit('Alex', 'friday-anime', FILM)
+    await press(first.page, 'I am ready')
+    await press(first.page, 'Start for everyone')
+    await expect(first.page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+    await expect(first.page.getByText('Start from the beginning')).toHaveCount(0)
+    room.members[0]?.press('language', { kind: 'sub', lang: 'de', title: 'Full' })
+    room.play(false, 522)
+    await expect.poll(() => room.members[0]?.film?.languages.sub).toEqual({ lang: 'de', title: 'Full' })
+    await first.app.close()
+    room.position = 0
+
+    const { app, page, sit } = await open({ folder })
+    await sit('Alex', 'friday-anime', FILM)
+    await sees(page, 'Episode 4, carries on from 08:42')
+    const me = room.members[0]
+    expect(me?.sent('seek')).toEqual([{ cmd: 'seek', position: 522 }])
+    expect(me?.film?.languages.sub).toEqual({ lang: 'de', title: 'Full' })
+    await press(page, 'Start from the beginning')
+    await expect(page.getByText('Start from the beginning')).toHaveCount(0)
+    expect(room.position).toBe(0)
+    await app.close()
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
 })

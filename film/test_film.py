@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""
+Our script on top of the film, in a real mpv window: everything is pressed with mpv's own mouse and keys.
+
+  python film/test_film.py --mpv mpv
+
+No Syncplay and no app here. Pictures for comparing with design/*.png go to film/pictures.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "vendor", "syncplay"))
+from syncplay.vendor.python_mpv_jsonipc.python_mpv_jsonipc import MPV   # noqa: E402  the one Syncplay uses
+
+PICTURES = os.path.join(HERE, "pictures")
+WORDS = {"write": "Write to everyone", "sound": "Sound", "muted": "Muted", "subtitles": "Subtitles", "language": "Language", "chat": "Chat",
+         "window": "Window", "fullscreen": "Full screen", "off": "Off", "onlyYou": "Only changes it for you.", "more": "More (%d of %d)",
+         "track": "Track %d", "signs": "only signs", "volume": "Volume %d"}
+NAMES = {"en": "English", "de": "German", "ja": "Japanese", "fr": "French"}
+
+
+def state(**more):
+    return {
+        "words": WORDS, "title": "Harbour of Paper Birds", "episode": "Episode 4", "online": True, "quiet": False,
+        "people": [{"look": 0, "plate": "Alex", "away": False}, {"look": 3, "plate": "Mia", "away": False},
+                   {"look": 4, "plate": "Jonas", "away": False}, {"look": 2, "plate": "Theo", "away": False}],
+        "chat": [{"n": 1, "who": "Mia", "ink": "9DB8FF", "text": "the lighthouse!!"},
+                 {"n": 2, "who": "Jonas", "ink": "FFD23F", "text": "no spoilers, Theo"},
+                 {"n": 3, "who": "Theo", "ink": "FFB48C", "text": "I said nothing"}],
+        "pop": None, "card": None, "languages": {"audio": None, "sub": None, "home": ["en"], "names": NAMES}, **more}
+
+
+REASONS = [("snacks", "Snacks"), ("toilet", "Toilet break"), ("phone", "Phone call"), ("what", "Wait, what happened?")]
+PAUSED = {"title": "Alex is getting snacks", "text": "The film is stopped for everyone at 00:09.", "shrinks": True, "picture": None,
+          "choices": [{"id": i, "label": label, "on": i == "snacks"} for i, label in REASONS],
+          "buttons": [{"id": "carry_on", "label": "Carry on together", "main": True}]}
+LOST = {"title": "Theo lost connection", "text": "The film is stopped for everyone at 00:09.", "shrinks": False, "picture": "cable", "choices": [],
+        "buttons": [{"id": "wait", "label": "Wait for Theo", "main": True}, {"id": "without", "label": "Watch without Theo", "main": False}]}
+
+
+def make_film(folder):
+    """30 seconds with chapters, two spoken languages and five kinds of subtitles."""
+    def path(name): return os.path.join(folder, name)
+    with open(path("chapters.txt"), "w") as f:
+        f.write(";FFMETADATA1\n")
+        for title, a, b in (("Opening", 0, 3), ("Part one", 3, 14), ("Part two", 14, 27), ("Ending", 27, 30)):
+            f.write("[CHAPTER]\nTIMEBASE=1/1\nSTART=%d\nEND=%d\ntitle=%s\n" % (a, b, title))
+    with open(path("a.srt"), "w") as f:
+        f.write("1\n00:00:00,000 --> 00:00:30,000\nThe birds only come back\nwhen everyone is home.\n")
+    subs = [("ger", "Signs & Songs"), ("ger", "Full"), ("eng", "English"), ("fre", ""), ("eng", "Commentary")]
+    command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x6E5FA8:size=1280x720:rate=24", "-f", "lavfi", "-i", "sine",
+               "-i", path("chapters.txt")] + [x for _ in subs for x in ("-i", path("a.srt"))]
+    command += ["-map", "0:v", "-map", "1:a", "-map", "1:a"] + [x for i in range(len(subs)) for x in ("-map", "%d:s" % (i + 3))]
+    command += ["-map_metadata", "2", "-t", "30", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "srt",
+                "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=ger"]
+    for i, (lang, title) in enumerate(subs):
+        command += ["-metadata:s:s:%d" % i, "language=" + lang, "-metadata:s:s:%d" % i, "title=" + title]
+    subprocess.run(command + ["-disposition:s:0", "default", path("film.mkv")], check=True)
+    return path("film.mkv")
+
+
+def stage(width, height):
+    """Windows: an invisible window for mpv, that never takes the keyboard or the mouse from somebody who works here."""
+    if os.name != "nt":
+        return {"geometry": "%dx%d" % (width, height)}
+    import win32api, win32con, win32gui
+    made, ready = [], threading.Event()
+
+    def run():
+        kind = win32gui.WNDCLASS()
+        kind.lpszClassName, kind.lpfnWndProc = "sofa-stage-%d" % id(made), win32gui.DefWindowProc
+        c = win32con
+        style = c.WS_EX_LAYERED | c.WS_EX_TRANSPARENT | c.WS_EX_NOACTIVATE | c.WS_EX_TOOLWINDOW
+        made.append(win32gui.CreateWindowEx(style, win32gui.RegisterClass(kind), None, c.WS_POPUP, 0, 0, width, height, 0, 0, win32api.GetModuleHandle(None), None))
+        win32gui.SetLayeredWindowAttributes(made[0], 0, 0, c.LWA_ALPHA)
+        win32gui.ShowWindow(made[0], c.SW_SHOWNOACTIVATE)
+        ready.set()
+        win32gui.PumpMessages()
+    threading.Thread(target=run, daemon=True).start()
+    ready.wait(5)
+    return {"wid": str(made[0])}
+
+
+class Film:
+    def __init__(self, a, folder, film, first=None, size=(1280, 720)):
+        self.said, self.film = [], film
+        self.mpv = MPV(mpv_location=a.mpv, config_dir=HERE, **stage(*size), hidpi_window_scale="no", ao="null", pause="yes", keep_open="always", hr_seek="always", log_file=os.path.join(folder, "mpv.log"),
+                       force_window="yes", idle="yes")
+        self.mpv.bind_event("client-message", lambda e: self.said.append(json.loads(e["args"][1])) if e["args"][0] == "sofa-app" else None)
+        self.wait(lambda: self.get("osd-width"))
+        if first:
+            self.show(first)
+        self.open(film)
+
+    def open(self, film):
+        self.mpv.command("loadfile", film)
+        self.wait(lambda: self.get("duration") and self.get("path") == film)
+        time.sleep(0.3)
+
+    def get(self, name): return self.mpv.command("get_property", name)
+    def set(self, name, value): self.mpv.command("set_property", name, value); time.sleep(0.1)
+    def key(self, *names):
+        for name in names:
+            self.mpv.command("keypress", name)
+        time.sleep(0.12)
+
+    def wait(self, test, seconds=8):
+        end = time.time() + seconds
+        while True:
+            found = test()
+            if found:
+                return found
+            if time.time() > end:
+                raise AssertionError("this never happened")
+            time.sleep(0.03)
+
+    def show(self, new):
+        self.mpv.command("script-message-to", "sofa", "state", json.dumps(new, ensure_ascii=False))
+        time.sleep(0.08)
+
+    def where(self):
+        self.said.clear()
+        self.mpv.command("script-message-to", "sofa", "where")
+        return self.wait(lambda: next((s["data"] for s in self.said if s["action"] == "where"), None))
+
+    def move(self, x, y): self.mpv.command("mouse", int(x), int(y)); time.sleep(0.06)
+    def wake(self): self.move(500, 300); self.move(520, 310)
+
+    def click(self, name):
+        """Presses a button, and returns what the app hears about it."""
+        self.wake()
+        x, y, *_ = self.where()["hits"][name]
+        self.said.clear()
+        self.move(x, y)
+        self.key("MBTN_LEFT")
+        return [s for s in self.said if s["action"] != "where"]
+
+    def picture(self, name):
+        time.sleep(0.1)
+        self.mpv.command("screenshot-to-file", os.path.join(PICTURES, name + ".png"), "window")
+        time.sleep(0.05)
+
+    def close(self):
+        try:
+            self.mpv.command("quit")
+        except Exception:
+            pass
+
+
+def same(a, b):
+    a, b = (open(os.path.join(PICTURES, name + ".png"), "rb").read() for name in (a, b))
+    return a == b
+
+
+def near(a, b, by=0.6): return abs(a - b) < by
+
+
+def buttons(f, ok):
+    f.set("time-pos", 9)
+    for i in range(1, 6):
+        assert f.click("react%d" % i) == [{"action": "react", "data": i}], i
+        assert f.click("react%d" % i) == [], "two at once"
+        time.sleep(0.75)
+    assert f.click("back") == [{"action": "back"}]
+    ok("reactions, one at a time, and back to the sofa")
+
+    f.click("play"); assert not f.get("pause")
+    f.click("play"); assert f.get("pause")
+    f.set("time-pos", 9)
+    f.click("more"); f.wait(lambda: near(f.get("time-pos"), 19))
+    f.click("less"); f.wait(lambda: near(f.get("time-pos"), 9))
+    f.click("less"); f.wait(lambda: near(f.get("time-pos"), 0))
+    for _ in range(4):
+        f.click("more")
+    f.wait(lambda: near(f.get("time-pos"), 29))
+    time.sleep(0.3)
+    assert not f.get("eof-reached"), "+10 near the end must not finish the film for everybody"
+    ok("play, pause, 10 seconds back and forward, but never past the end")
+
+    f.wake()
+    x, y, *_ = f.where()["hits"]["timeline"]
+    f.click("timeline"); f.wait(lambda: near(f.get("time-pos"), 14, 1.5))
+    before = f.get("time-pos")
+    f.mpv.command("keydown", "MBTN_LEFT")
+    for step in range(0, 200, 20):
+        f.move(x + step, y)
+    assert near(f.get("time-pos"), before), "the film must wait until the mouse is let go"
+    f.picture("3-dragging")
+    f.mpv.command("keyup", "MBTN_LEFT")
+    f.wait(lambda: f.get("time-pos") > before + 3)
+    ok("click and pull on the timeline: one jump, when the mouse is let go")
+
+    f.wake(); x, y, *_ = f.where()["hits"]["back"]
+    f.move(640, 300); time.sleep(3.5)
+    assert f.get("window-dragging") and not f.where()["awake"]
+    f.said.clear(); f.key("MBTN_LEFT"); f.said.clear()   # the mouse did not move: this only wakes the buttons
+    time.sleep(3.5); f.move(x, y)
+    assert not f.get("window-dragging"), "the first click would move the window"
+    f.key("MBTN_LEFT"); assert {"action": "back"} in f.said
+    time.sleep(3.5); assert f.get("window-dragging")
+    f.said.clear(); f.key("MBTN_LEFT")
+    assert f.said == [] and f.where()["awake"], "a button that nobody sees must not do anything"
+    ok("hidden buttons do nothing, and the first click presses a button instead of moving the window")
+
+    f.click("sound"); assert f.get("mute")
+    f.click("sound"); assert not f.get("mute")
+    f.click("fullscreen"); assert f.get("fullscreen")
+    f.click("fullscreen"); assert not f.get("fullscreen")
+    ok("sound and full screen")
+
+
+def keys(f, ok):
+    f.set("time-pos", 9)
+    f.key("SPACE"); assert not f.get("pause")
+    f.key("SPACE"); assert f.get("pause")
+    f.set("time-pos", 9)
+    f.key("RIGHT"); f.wait(lambda: near(f.get("time-pos"), 19))
+    f.key("LEFT"); f.wait(lambda: near(f.get("time-pos"), 9))
+    f.key("RIGHT", "RIGHT", "LEFT", "RIGHT"); f.wait(lambda: near(f.get("time-pos"), 29)); f.set("time-pos", 9)
+    f.key("DOWN", "DOWN"); assert f.get("volume") == 90
+    f.picture("3-volume")
+    f.key("UP", "UP", "UP"); assert f.get("volume") == 100
+    f.key("m"); assert f.get("mute")
+    f.key("m"); f.key("f"); assert f.get("fullscreen")
+    f.key("ESC"); assert not f.get("fullscreen")
+    before = [f.get(n) for n in ("speed", "time-pos", "sid", "aid", "loop-file", "contrast", "pause", "sub-delay")]
+    f.key("q", "Q", "]", "[", "{", ".", ",", "j", "l", "L", "1", "2", "z", "x", "s", "`", "#", "9", "Ctrl+c", "Shift+RIGHT", "PGUP", "DEL", "POWER")
+    assert [f.get(n) for n in ("speed", "time-pos", "sid", "aid", "loop-file", "contrast", "pause", "sub-delay")] == before
+    ok("the few keys that work, and all others do nothing")
+
+    f.key("ENTER")
+    f.key("f", "SPACE", "ä", "ß", "m", "日", "😀", "KP5", "BS", "BS")
+    w = f.where()
+    assert w["typing"] and w["draft"] == "f äßm日", w["draft"]
+    assert f.get("pause") and not f.get("mute") and not f.get("fullscreen"), "letters must not press buttons"
+    f.key("HOME", "X", "DEL", "END", "LEFT", "Y")
+    f.picture("3-typing")
+    f.key("ESC")
+    w = f.where()
+    assert not w["typing"] and w["draft"] == "X äßmY日", w["draft"]
+    f.key("ENTER"); f.said.clear(); f.key("ENTER")
+    assert f.said == [{"action": "chat", "data": "X äßmY日"}], f.said
+    f.key("ENTER"); f.said.clear(); f.key("SPACE", "ENTER")
+    assert f.said == [] and not f.where()["typing"]
+    f.click("write")
+    f.key(*"0123456789" * 16)
+    assert len(f.where()["draft"]) == 150
+    f.picture("3-typing-long")
+    assert f.click("send")[0]["action"] == "chat"
+    ok("writing with umlauts and emoji, 150 letters at most")
+
+    f.show(state(card=PAUSED)); f.key("TAB")
+    assert f.where()["focus"] == "card:snacks", "a card comes first"
+    f.picture("3b-keyboard")
+    f.key("Shift+TAB"); f.key("TAB", "TAB"); f.said.clear(); f.key("ENTER")
+    assert {"action": "card", "data": "toilet"} in f.said, f.said
+    seen = set()
+    for _ in range(40):
+        f.mpv.command("keypress", "TAB"); time.sleep(0.02)
+    for _ in range(25):
+        f.key("TAB"); seen.add(f.where()["focus"])
+    assert {"back", "play", "sound", "sub", "audio", "chat", "fullscreen", "write", "send", "react1", "card:carry_on"} <= seen, seen
+    f.key("ESC"); assert f.where()["focus"] == ""
+    ok("everything can be reached with Tab")
+
+
+def languages(f, ok, other):
+    def now(): return [next((t.get("title") or t.get("lang") for t in f.get("track-list") if t["type"] == kind and t.get("selected")), None) for kind in ("audio", "sub")]
+    f.wait(lambda: now() == ["jpn", "English"])
+    ok("the first time: subtitles in the language of the computer, not only the signs")
+    f.click("sub"); f.picture("3d-subtitles")
+    assert f.click("option2") == [{"action": "language", "data": {"kind": "sub", "lang": "de", "title": "Full"}}]
+    f.wait(lambda: now() == ["jpn", "Full"])
+    f.click("audio"); f.picture("3d-language")
+    assert f.click("option2") == [{"action": "language", "data": {"kind": "audio", "lang": "de"}}]
+    f.wait(lambda: now() == ["ger", "Full"])
+    f.click("sub"); assert f.click("option6") == [{"action": "language", "data": {"kind": "sub", "off": True}}]
+    f.wait(lambda: now() == ["ger", None])
+    ok("choosing subtitles and spoken language")
+
+    base = state()["languages"]
+    for want, get in (({"audio": {"lang": "de", "title": None}, "sub": {"lang": "de", "title": "Full"}}, ["ger", "Full"]),
+                      ({"sub": {"lang": "de", "title": None}}, ["jpn", "Full"]),
+                      ({"sub": {"off": True}}, ["jpn", None]),
+                      ({"sub": {"lang": "fr", "title": None}}, ["jpn", "fre"]),
+                      ({"home": ["de", "en"]}, ["jpn", "Full"]),
+                      ({"audio": {"lang": "de", "title": None}, "home": ["de", "en"]}, ["ger", "Signs & Songs"]),
+                      ({"home": ["ja", "en"], "audio": {"lang": "xx", "title": None}}, ["jpn", "Signs & Songs"])):
+        f.show(state(languages={**base, **want}))
+        for film in (other, f.film):
+            f.open(film)
+        assert now() == get, (want, now())
+    ok("the next film starts with the languages of the last one")
+
+
+def cards(f, ok):
+    f.set("time-pos", 9)
+    f.show(state(card=PAUSED)); f.wake(); f.picture("3b-pause")
+    assert not f.get("sub-visibility"), "letters would stick out behind the card"
+    assert f.click("card:phone") == [{"action": "card", "data": "phone"}]
+    assert f.click("card:carry_on") == [{"action": "card", "data": "carry_on"}]
+    f.show(state(card=LOST)); f.wake(); f.picture("4-lost")
+    assert f.click("card:without") == [{"action": "card", "data": "without"}]
+    assert f.click("card:wait") == [{"action": "card", "data": "wait"}]
+    waiting = {**LOST, "buttons": [{"id": "wait", "label": "Waiting for Theo", "main": True, "off": True}, LOST["buttons"][1]]}
+    f.show(state(card=waiting)); assert f.click("card:wait") == []
+    ok("the cards and their buttons")
+
+    f.show(state(card=LOST)); time.sleep(5.6)
+    w = f.where(); assert not w["awake"] and "card:wait" in w["hits"], "this one waits for an answer"
+    f.show(state(card={**PAUSED, "title": "Mia paused for everyone"})); time.sleep(4)
+    assert "card" in f.where()["hits"]
+    time.sleep(1.6)
+    w = f.where(); assert w["small"] and not w["hits"], w
+    assert f.get("sub-visibility")
+    f.picture("3b-small")
+    f.wake(); assert "card:carry_on" in f.where()["hits"], "the mouse brings it back"
+    ok("a pause card gets out of the way, one that asks something does not")
+
+    f.show(state(online=False, card={**LOST, "title": "You lost connection", "buttons": []}))
+    f.click("play"); f.key("SPACE", "RIGHT"); f.click("more"); f.click("timeline")
+    assert f.get("pause") and near(f.get("time-pos"), 9), "alone, without the others"
+    f.click("react1"); f.key("ENTER"); f.key("h", "i"); f.said.clear(); f.key("ENTER")
+    heard, w = list(f.said), f.where()
+    assert heard == [] and w["draft"] == "hi", ("nobody would get it", heard, w["draft"], w["typing"], w["focus"])
+    f.key("ESC")
+    f.picture("4-me")
+    ok("without a connection nobody can go on alone")
+
+
+def quiet(f, ok):
+    """What happens while nobody touches the mouse."""
+    f.set("time-pos", 9); f.wake()
+    time.sleep(2); assert f.where()["awake"]
+    time.sleep(1.4)
+    w = f.where(); assert not w["awake"] and not w["hits"], w
+    assert f.get("sub-pos") == 100
+    f.picture("3-quiet")
+    ok("the buttons go away after three seconds, and the subtitles move back down")
+
+    nasty = "{\\an8\\fs200}Look \\N at that endlessendlessendlessendlessendlessendlessword and 日本語, that is it 🍿"
+    lines = [*state()["chat"], {"n": 4, "who": "Theo", "ink": "FFB48C", "text": nasty}]
+    f.show(state(chat=lines)); f.picture("3c-new-message")
+    assert not same("3-quiet", "3c-new-message")
+    for i, (kind, who) in enumerate(((2, "Alex"), (5, "Mia"), (1, "Bartholomäus"))):
+        f.show(state(chat=lines, pop={"n": i + 1, "kind": kind, "who": who}))
+    time.sleep(0.8); f.picture("3c-reaction")
+    time.sleep(1.8); f.picture("3c-reaction-gone")
+    time.sleep(3.6); f.picture("3-quiet-again")
+    assert same("3-quiet", "3-quiet-again"), "something is still on the film"
+    ok("messages and reactions show up without the mouse, and go again")
+
+    f.wake(); f.click("chat"); f.show(state(chat=[*lines[1:], {"n": 5, "who": "Mia", "ink": "9DB8FF", "text": "hidden"}]))
+    assert "write" not in f.where()["hits"]; f.wake(); f.picture("3-no-chat")
+    f.click("chat"); assert "write" in f.where()["hits"]
+    ok("the chat can be switched off")
+
+
+def sizes(a, tmp, film, ok):
+    """Nothing is cut off and nothing covers something else, from a small window to a 4K TV."""
+    many = [{"look": i % 5, "plate": n, "away": i == 6} for i, n in enumerate(["Bartholomäus", "Mia", "Jonas", "Theo", "Lena", "Ben", "Offline", "Nora"])]
+    long = {**PAUSED, "title": "Bartholomäus is getting snacks", "text": "The film is stopped for everyone at 1:08:42."}
+    for w, h in ((640, 360), (640, 480), (900, 640), (1920, 804), (3840, 2160)):
+        f = Film(a, tmp, film, state(people=many, card=long, title="The Extremely Long Title of a Film That Nobody Can Remember Anyway, Part Two"), (w, h))
+        f.set("time-pos", 9); f.wake()
+        hits = {n: v for n, v in f.where()["hits"].items() if v[2]}
+        f.picture("size-%dx%d" % (w, h))
+        for name, (x, y, _, bw, bh) in hits.items():
+            assert bw / 2 <= x + 1 and x + bw / 2 <= w + 1 and bh / 2 <= y + 1 and y + bh / 2 <= h + 1, (w, name, x, y)
+            for name2, (x2, y2, _, bw2, bh2) in hits.items():
+                assert name == name2 or abs(x - x2) + 2 >= (bw + bw2) / 2 or abs(y - y2) + 2 >= (bh + bh2) / 2, "at %d x %d, %s covers %s" % (w, h, name, name2)
+        assert len(hits) >= 20, hits.keys()
+        f.close()
+    ok("from 640 to 3840 pixels everything is there")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--mpv", default="mpv")
+    a = p.parse_args()
+    os.makedirs(PICTURES, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="sofa-film-")
+    film = make_film(tmp)
+    other = os.path.join(tmp, "other.mkv")
+    shutil.copy(film, other)
+    print("logs:", tmp)
+    failed = []
+
+    def run(test):
+        def ok(text): print("  ok  " + text, flush=True)
+        folder = os.path.join(tmp, test.__name__)
+        os.makedirs(folder)
+        f = None
+        try:
+            if test is sizes:
+                return sizes(a, folder, film, ok)
+            f = Film(a, folder, film, state())
+            test(f, ok, *([other] if test is languages else []))
+            wrong = [line for line in open(os.path.join(folder, "mpv.log"), encoding="utf-8", errors="replace") if "[e][sofa" in line or "[f][sofa" in line]
+            assert not wrong, wrong[:3]
+        except Exception:
+            failed.append(test.__name__)
+            print("FAILED %s\n%s" % (test.__name__, traceback.format_exc()), flush=True)
+        finally:
+            if f:
+                f.close()
+
+    # Each test has its own film window, so they can run side by side
+    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, sizes)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    print("ALL PASSED" if not failed else "FAILED: " + ", ".join(failed), flush=True)
+    time.sleep(0.5)
+    os._exit(1 if failed else 0)

@@ -59,6 +59,60 @@ export interface AppState {
   /** a short sentence about what just happened, or null */
   note: string | null
   problem: ProblemCode | null
+  /** the film would carry on somewhere in the middle, but could also start at 0:00 */
+  canStartOver: boolean
+}
+
+// --- on top of the film -------------------------------------------------------
+// The app sends a FilmState to our script in mpv (film/scripts/sofa), which draws it and answers with FilmActions.
+
+export const REASONS = ['snacks', 'toilet', 'phone', 'what'] as const
+/** Why somebody paused. "sofa": they went back to the waiting room. */
+export type Reason = (typeof REASONS)[number] | 'sofa'
+export const REACTION_COUNT = 5
+
+/** The language somebody chose last time. The title tells two tracks of the same language apart. */
+export interface TrackWish {
+  lang: string
+  title: string | null
+}
+export interface Languages {
+  audio: TrackWish | null
+  sub: TrackWish | { off: true } | null
+}
+
+export interface FilmCard {
+  title: string
+  text: string
+  picture: 'cable' | null
+  /** becomes a small label after a while, so that people can look at the picture */
+  shrinks: boolean
+  choices: { id: string; label: string; on: boolean }[]
+  buttons: { id: string; label: string; main: boolean; off?: boolean }[]
+}
+
+export interface ChatLine {
+  /** counts up, so that the script knows which ones are new */
+  n: number
+  who: string
+  /** RRGGBB */
+  ink: string
+  text: string
+}
+
+export interface FilmState {
+  words: Record<string, string>
+  title: string
+  episode: string
+  online: boolean
+  /** no movement, for people who asked their computer for that */
+  quiet: boolean
+  people: { look: number; plate: string; away: boolean }[]
+  chat: ChatLine[]
+  /** the newest reaction. `kind` counts from 1, as Lua does */
+  pop: { n: number; kind: number; who: string } | null
+  card: FilmCard | null
+  languages: Languages & { home: string[]; names: Record<string, string> }
 }
 
 export interface SofaApi {
@@ -69,6 +123,7 @@ export interface SofaApi {
   takeSeat(profile: Profile): Promise<void>
   press(button: MainButton): void
   startWithout(): void
+  startOver(): void
   leave(): void
   retry(): void
   /** closes the problem card without trying again */

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { BridgeCommand, BridgeEvent, BridgeUser } from '../../src/main/protocol.ts'
+import { filmView } from '../../src/main/film-view.ts'
 import { emptyRoom, step, view, type Effect, type Input, type MyVideo, type RoomState } from '../../src/main/room.ts'
 
 const FILE = 'Harbour of Paper Birds - 04.mkv'
-const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, video: { title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' } })
+const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, duration: 1420, place: null, video: { title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' } })
 const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0 }
 
 let s: RoomState
@@ -49,7 +50,7 @@ describe('taking a seat', () => {
     expect(view(s).phase).toBe('seating')
     bridge({ event: 'connection', online: true })
     expect(view(s).phase).toBe('waiting')
-    expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 0] })
+    expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, ''] })
     expect(status('Alex')).toBe('Looking for the file')
   })
   it('asks what is wrong when nobody answers', () => {
@@ -102,7 +103,7 @@ describe('friends', () => {
   })
   it('introduces itself to newcomers, but not on every message', () => {
     expect(sent(bridge({ event: 'users', users: [user('Alex'), user('Mia')] }))).toEqual([
-      { cmd: 'signal', kind: 'look', data: ['Alex', 0, 0] },
+      { cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, ''] },
     ])
     expect(bridge({ event: 'users', users: [user('Alex'), user('Mia', { ready: true })] })).toEqual([])
   })
@@ -188,7 +189,7 @@ describe('ready and start', () => {
       expect(view(s).phase).toBe('film')
       expect(did('showFilm')).toBe(true)
       expect(sent().some((c) => c.cmd === 'play')).toBe(starter === 'Alex')
-      expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 1] })
+      expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 1, ''] })
     }
   })
   it('leaves people alone who are not ready', () => {
@@ -359,5 +360,300 @@ describe('things going wrong in the room', () => {
     for (const button of ['ready', 'undo', 'start', 'join', 'show'] as const) expect(on({ type: 'press', button })).toEqual([])
     expect(on({ type: 'startWithout' })).toEqual([])
     expect(on({ type: 'retry' })).toEqual([])
+  })
+})
+
+// --- on top of the film ---
+
+const film = () => filmView(s, { home: ['en'], names: {}, quiet: false })
+const pause = (by: string | null, position = 522): Effect[] => {
+  bridge({ event: 'pause', paused: true, by, me: by === 'Alex', position })
+  return bridge({ event: 'playback', paused: true, position })
+}
+const play = (by = 'Alex', position = 522): Effect[] => {
+  bridge({ event: 'pause', paused: false, by, me: by === 'Alex', position })
+  return bridge({ event: 'playback', paused: false, position })
+}
+const press = (action: string, data?: unknown): Effect[] => bridge({ event: 'film', action, data })
+const lines = (): string[] => film().chat.map((l) => `${l.who} ${l.text}`)
+const buttons = (): string[] | undefined => film().card?.buttons.map((b) => b.label)
+
+/** Everybody watches, at 08:42. */
+function watch(...friends: string[]): void {
+  sit(...friends.map((name) => user(name, { ready: true })))
+  friends.forEach((name, i) => signal(name, 'look', [name, i + 1, 0, `s${name}`]))
+  on({ type: 'press', button: 'ready' })
+  count()
+  play()
+  friends.forEach((name, i) => signal(name, 'look', [name, i + 1, 1, `s${name}`]))
+}
+
+describe('a stopped film', () => {
+  it('says who it was, and only that one can tell why', () => {
+    watch('Mia')
+    expect(film().card).toBeNull()
+    pause('Mia')
+    expect(film().card).toMatchObject({ title: 'Mia paused for everyone', text: 'The film is stopped for everyone at 08:42.', shrinks: true, choices: [] })
+    play()
+    expect(film().card).toBeNull()
+    pause('Alex')
+    expect(film().card?.title).toBe('You paused for everyone')
+    expect(film().card?.choices.map((c) => c.label)).toEqual(['Snacks', 'Toilet break', 'Phone call', 'Wait, what happened?'])
+    expect(sent(press('card', 'snacks'))).toEqual([{ cmd: 'signal', kind: 'reason', data: 'snacks' }])
+    signal('Alex', 'reason', 'snacks')
+    expect(film().card).toMatchObject({ title: 'Alex is getting snacks' })
+    expect(film().card?.choices[0]?.on).toBe(true)
+    expect(lines()).toEqual(['Alex is getting snacks'])
+    expect(sent(press('card', 'carry_on'))).toEqual([{ cmd: 'play' }])
+  })
+  it('knows the reason even when it arrives before the pause', () => {
+    watch('Mia')
+    signal('Mia', 'reason', 'sofa')
+    expect(film().card).toBeNull()
+    pause('Mia')
+    expect(film().card?.title).toBe('Mia went back to the sofa')
+    play()
+    pause('Mia')
+    expect(film().card?.title).toBe('Mia paused for everyone')
+  })
+  it('ignores reasons from somebody else, and nonsense', () => {
+    watch('Mia', 'Theo')
+    pause('Mia')
+    signal('Theo', 'reason', 'phone')
+    signal('Mia', 'reason', 'nonsense')
+    expect(film().card?.title).toBe('Mia paused for everyone')
+    expect(sent(press('card', 'phone'))).toEqual([]) // I did not stop it
+  })
+  it('keeps the card when the film is a moment behind the server', () => {
+    watch('Mia')
+    bridge({ event: 'pause', paused: true, by: 'Mia', me: false, position: 522 })
+    bridge({ event: 'playback', paused: false, position: 523 })
+    bridge({ event: 'playback', paused: true, position: 522 })
+    expect(film().card?.title).toBe('Mia paused for everyone')
+  })
+  it('shows no card before the film starts, and none at its end', () => {
+    sit(user('Mia', { ready: true }))
+    pause(null, 0)
+    on({ type: 'press', button: 'ready' })
+    count()
+    expect(view(s).phase).toBe('film')
+    expect(film().card).toBeNull()
+    play('Alex', 0)
+    pause('Mia', 1419.6)
+    expect(film().card).toBeNull()
+  })
+  it('shows a card to somebody who joins while it is stopped', () => {
+    sit(user('Mia', { ready: true }))
+    signal('Mia', 'look', ['Mia', 3, 1, 'm'])
+    pause('Mia')
+    on({ type: 'press', button: 'join' })
+    expect(film().card).toMatchObject({ title: 'The film is stopped', buttons: [{ id: 'carry_on' }] })
+  })
+})
+
+describe('somebody loses the connection', () => {
+  const lose = (name: string): void => {
+    bridge({ event: 'user_gone', name, reason: 'lost' })
+    bridge({ event: 'users', users: s.users.filter((u) => u.name !== name) })
+    pause('Alex') // Syncplay stops the film, and one of us was the first
+  }
+  it('asks whether to wait, and tells when they are back', () => {
+    watch('Mia', 'Theo')
+    lose('Theo')
+    expect(film().card).toMatchObject({ title: 'Theo lost connection', picture: 'cable', shrinks: false })
+    expect(buttons()).toEqual(['Wait for Theo', 'Watch without Theo'])
+    expect(film().people.map((p) => [p.plate, p.away])).toEqual([['Alex', false], ['Mia', false], ['Offline', true]])
+    press('card', 'wait')
+    expect(film().card).toMatchObject({ shrinks: true, buttons: [{ label: 'Waiting for Theo', off: true }, { label: 'Watch without Theo' }] })
+    bridge({ event: 'users', users: [...s.users, user('Theo')] })
+    signal('Theo', 'look', ['Theo', 2, 1, 'sTheo'])
+    expect(film().card).toMatchObject({ title: 'Theo is back', buttons: [{ id: 'carry_on' }] })
+    expect(sent()).not.toContainEqual({ cmd: 'play' })
+    expect(lines()).toContain('Theo is back')
+    play()
+    expect(film().card).toBeNull()
+    expect(film().people.map((p) => p.plate)).toEqual(['Alex', 'Mia', 'Theo'])
+  })
+  it('can go on without them. They stay grey until they are back', () => {
+    watch('Mia', 'Theo')
+    lose('Theo')
+    expect(sent(press('card', 'without'))).toEqual([{ cmd: 'play' }])
+    play()
+    expect(film().card).toBeNull()
+    expect(film().people.at(-1)).toEqual({ look: 2, plate: 'Offline', away: true })
+    pause('Mia')
+    expect(film().card?.title).toBe('Mia paused for everyone')
+    play()
+    bridge({ event: 'users', users: [...s.users, user('Theo')] })
+    signal('Theo', 'look', ['Theo', 2, 1, 'sTheo'])
+    expect(film().card).toBeNull()
+    expect(film().people.at(-1)).toEqual({ look: 2, plate: 'Theo', away: false })
+  })
+  it('puts several people on one card', () => {
+    watch('Mia', 'Theo')
+    lose('Theo')
+    lose('Mia')
+    expect(film().card?.title).toBe('Theo and Mia lost connection')
+  })
+  it('does not call somebody lost who came back under a new name', () => {
+    watch('Mia', 'Theo')
+    bridge({ event: 'users', users: [...s.users, user('Theo_')] })
+    signal('Theo_', 'look', ['Theo', 2, 1, 'sTheo'])
+    expect(film().people.map((p) => p.plate)).toEqual(['Alex', 'Mia', 'Theo'])
+    lose('Theo')
+    expect(film().card).toMatchObject({ title: 'Theo is back', buttons: [{ id: 'carry_on' }] })
+    expect(film().people.map((p) => p.plate)).toEqual(['Alex', 'Mia', 'Theo'])
+  })
+  it('knows two friends with the same name apart', () => {
+    watch('Mia', 'Mia_')
+    signal('Mia_', 'look', ['Mia', 2, 1, 'other'])
+    lose('Mia_')
+    expect(film().card?.title).toBe('Mia lost connection')
+    expect(film().people.map((p) => p.plate)).toEqual(['Alex', 'Mia', 'Offline'])
+  })
+  it('says so when somebody leaves on purpose', () => {
+    watch('Mia', 'Theo')
+    bridge({ event: 'user_gone', name: 'Theo', reason: 'left' })
+    pause('Mia')
+    expect(film().card).toMatchObject({ title: 'Theo left the film', picture: null })
+    expect(buttons()).toEqual(['Carry on together'])
+  })
+  it('tells me when it is my own connection', () => {
+    watch('Mia')
+    bridge({ event: 'connection', online: false })
+    bridge({ event: 'playback', paused: true, position: 530 })
+    expect(film()).toMatchObject({ online: false, card: { title: 'You lost connection', buttons: [] } })
+    expect(sent(press('chat', 'hello?'))).toEqual([])
+    expect(film().people[0]).toMatchObject({ plate: 'Offline', away: true })
+    // back again, under another name, while the server still has the old one
+    bridge({ event: 'connection', online: true })
+    bridge({ event: 'users', users: [user('Alex', { me: false }), user('Alex_'), user('Mia')] })
+    bridge({ event: 'pause', paused: true, by: 'Mia', me: false, position: 522 })
+    expect(film().card?.title).toBe('You are back')
+    expect(view(s).people.map((p) => p.id)).toEqual(['Alex_', 'Mia'])
+    play('Mia')
+    expect(film().card).toBeNull()
+    bridge({ event: 'user_gone', name: 'Alex', reason: 'lost' })
+    pause('Mia')
+    expect(film().card?.title).toBe('You are back')
+  })
+})
+
+describe('back to the sofa', () => {
+  it('stops the film for everybody and tells them', () => {
+    watch('Mia')
+    expect(sent(press('back')).slice(0, 2)).toEqual([{ cmd: 'signal', kind: 'reason', data: 'sofa' }, { cmd: 'pause' }])
+    expect(sent()).toContainEqual({ cmd: 'window', visible: false })
+    expect(view(s)).toMatchObject({ phase: 'waiting', button: { action: 'join' } })
+  })
+  it('does not stop it twice', () => {
+    watch('Mia')
+    pause('Mia')
+    expect(sent(press('back'))).not.toContainEqual({ cmd: 'pause' })
+  })
+})
+
+describe('chat and reactions', () => {
+  it('shows the last four lines, each with its own colour', () => {
+    watch('Mia')
+    for (const text of ['1', '2', '3', '4']) bridge({ event: 'chat', from: 'Mia', me: false, text })
+    bridge({ event: 'chat', from: 'Alex', me: true, text: '5' })
+    expect(lines()).toEqual(['Mia 2', 'Mia 3', 'Mia 4', 'Alex 5'])
+    expect(new Set(film().chat.map((l) => l.n)).size).toBe(4)
+    expect(new Set(film().chat.map((l) => l.ink)).size).toBe(2)
+  })
+  it('welcomes who comes late, but not those who start together', () => {
+    watch('Mia')
+    expect(lines()).toEqual([])
+    bridge({ event: 'users', users: [...s.users, user('Theo', { ready: false })] })
+    signal('Theo', 'look', ['Theo', 2, 0, 't'])
+    expect(lines()).toEqual([])
+    signal('Theo', 'look', ['Theo', 2, 1, 't'])
+    expect(lines()).toEqual(['Theo is here'])
+  })
+  it('makes one line out of many jumps', () => {
+    watch('Mia')
+    for (const position of [100, 110, 120]) bridge({ event: 'jump', position, by: 'Mia', me: false })
+    bridge({ event: 'jump', position: 60, by: 'Alex', me: true })
+    expect(lines()).toEqual(['Mia jumped to 02:00', 'Alex jumped to 01:00'])
+  })
+  it('passes on what somebody writes and sends', () => {
+    watch('Mia')
+    expect(sent(press('chat', '  hello  '))).toEqual([{ cmd: 'chat', text: 'hello' }])
+    expect(sent(press('chat', '   '))).toEqual([])
+    expect(sent(press('react', 5))).toEqual([{ cmd: 'signal', kind: 'react', data: 5 }])
+    signal('Mia', 'react', 5)
+    expect(film().pop).toMatchObject({ kind: 5, who: 'Mia' })
+    const { n } = film().pop ?? { n: 0 }
+    signal('Mia', 'react', 5)
+    expect(film().pop?.n).toBeGreaterThan(n)
+    for (const odd of [0, 6, 1.5, 'heart', null]) signal('Mia', 'react', odd)
+    expect(film().pop?.kind).toBe(5)
+  })
+})
+
+describe('where we stopped', () => {
+  const place = (): number | null | undefined => s.mine?.place
+  const arrive = (at: number | null, position: number, ...others: BridgeUser[]): Effect[] => {
+    s = emptyRoom(profile)
+    on({ type: 'seat', profile, mine: { ...video(), place: at } })
+    bridge({ event: 'connection', online: true })
+    bridge({ event: 'users', users: [user('Alex'), ...others] })
+    bridge({ event: 'pause', paused: true, by: null, me: false, position })
+    return bridge({ event: 'player_ready' })
+  }
+  it('remembers it while watching, but not at the very beginning or during the credits', () => {
+    watch('Mia')
+    expect(place()).toBe(522)
+    expect(did('rememberPlace', bridge({ event: 'playback', paused: false, position: 524 }))).toBe(false)
+    expect(did('rememberPlace', bridge({ event: 'playback', paused: false, position: 528 }))).toBe(true)
+    expect(place()).toBe(528)
+    bridge({ event: 'playback', paused: false, position: 1400 })
+    expect(place()).toBeNull()
+    bridge({ event: 'playback', paused: false, position: 12 })
+    expect(place()).toBeNull()
+  })
+  it('forgets it at the end', () => {
+    watch('Mia')
+    expect(did('rememberPlace', bridge({ event: 'ended' }))).toBe(true)
+    expect(place()).toBeNull()
+  })
+  it('takes an empty room there, once, and lets people start over', () => {
+    expect(sent(arrive(522, 0))).toEqual([{ cmd: 'seek', position: 522 }])
+    expect(view(s)).toMatchObject({ subtitle: 'Episode 4, carries on from 08:42', canStartOver: true })
+    expect(sent(on({ type: 'startOver' }))).toEqual([{ cmd: 'seek', position: 0 }])
+    bridge({ event: 'playback', paused: true, position: 0 })
+    expect(view(s)).toMatchObject({ canStartOver: false })
+    expect(sent(bridge({ event: 'users', users: [user('Alex'), user('Mia')] }))).not.toContainEqual({ cmd: 'seek', position: 522 })
+  })
+  it('follows the room when somebody has this film open already', () => {
+    expect(sent(arrive(522, 0, user('Mia')))).toEqual([])
+    expect(sent(arrive(522, 700, user('Mia', { file: null })))).toEqual([])
+    expect(sent(arrive(null, 0))).toEqual([])
+    expect(sent(arrive(522, 0, user('Mia', { file: null })))).toEqual([{ cmd: 'seek', position: 522 }])
+  })
+  it('does the same for the next episode', () => {
+    sit(user('Mia'))
+    bridge({ event: 'pause', paused: true, by: null, me: false, position: 0 })
+    on({ type: 'video', mine: { ...video('Harbour of Paper Birds - 05.mkv'), place: 300 } })
+    expect(effects).toContainEqual({ do: 'load', fromStart: true })
+    expect(sent(bridge({ event: 'player_ready' }))).toEqual([{ cmd: 'seek', position: 300 }])
+    // Mia has it at 05:00 already. I must not send her back to the beginning.
+    sit(user('Mia', { file: { name: 'Harbour of Paper Birds - 05.mkv', duration: 1420 } }))
+    on({ type: 'video', mine: video('Harbour of Paper Birds - 05.mkv') })
+    expect(effects).toContainEqual({ do: 'load', fromStart: false })
+  })
+})
+
+describe('languages', () => {
+  it('remembers the last choice, and refuses nonsense', () => {
+    watch('Mia')
+    expect(did('rememberLanguages', press('language', { kind: 'audio', lang: 'ja', title: null }))).toBe(true)
+    press('language', { kind: 'sub', lang: 'de', title: 'Full' })
+    expect(film().languages).toMatchObject({ audio: { lang: 'ja', title: null }, sub: { lang: 'de', title: 'Full' } })
+    press('language', { kind: 'sub', off: true })
+    on({ type: 'leave' })
+    expect(s.languages).toEqual({ audio: { lang: 'ja', title: null }, sub: { off: true } })
+    for (const odd of [null, 'de', { kind: 'sub' }, { kind: 'video', lang: 'de' }]) expect(did('rememberLanguages', press('language', odd))).toBe(false)
   })
 })

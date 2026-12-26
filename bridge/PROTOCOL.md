@@ -5,10 +5,13 @@ Start one bridge per viewer. It connects, joins the room and starts mpv with the
 ```
 python bridge/sofa_bridge.py --config-dir <folder> --host syncplay.pl:8997 --name Alex --room friday-anime \
   --mpv <path to mpv> --file <video> \
-  --hidden --mpv-arg=--config-dir=<our mpv folder>
+  --hidden --film-folder film
 ```
 
 `--hidden` keeps the film out of sight until the `window` command: minimized, silent and not in the taskbar.
+
+`--film-folder` is our mpv folder. Its script draws everything on top of the film, so Syncplay shows nothing there itself.
+Without this option Syncplay writes its messages and the chat onto the film.
 
 `--syncplay` points to another Syncplay folder (default `vendor/syncplay`), `--password` is for a private server.
 stdout carries only JSON, one object per line. stderr is Syncplay's own text: write it to a log file.
@@ -24,7 +27,10 @@ stdout carries only JSON, one object per line. stderr is Syncplay's own text: wr
 | `error` | `code` | something a person has to know, see below |
 | `users` | `users`: list of `name`, `me`, `ready`, `file` (`name`, `duration` in seconds, or null), `sameFile` (true, false, or null if unknown) | everybody in the room, on every change |
 | `playback` | `paused`, `position` in seconds | on pause and play, and once per second while playing |
-| `chat` | `from`, `me`, `text` | also shown by Syncplay on top of the film |
+| `pause` | `paused`, `by`, `me`, `position` | the room stopped or carries on, and who did it (`by` is null when nobody did anything yet). This is the server's word, `playback` is your own film a moment later. Also sent once after every connection |
+| `jump` | `position`, `by`, `me` | somebody moved the film |
+| `film` | `action`, `data` | something was pressed on top of the film, see below |
+| `chat` | `from`, `me`, `text` | |
 | `signal` | `from`, `me`, `kind`, `data` | app signals from others, and your own echoed back. Never shown as chat |
 | `user_gone` | `name`, `reason`: `left` or `lost` | both also pause the film for everyone |
 | `log` | `level`, `text`, maybe `critical` | for the log file and for real errors. Don't build features on its text |
@@ -48,6 +54,7 @@ stdout carries only JSON, one object per line. stderr is Syncplay's own text: wr
 | chat | `{"cmd":"chat","text":"the lighthouse!!"}` |
 | signal | `{"cmd":"signal","kind":"react","data":"popcorn"}` |
 | window | `{"cmd":"window","visible":true,"fullscreen":true,"at":[1280,720]}` shows the hidden film, with sound. `at` is a point on the screen it should open on, in real pixels. `"visible":false` hides and mutes it again |
+| film | `{"cmd":"film","state":{...}}` what to show on top of the film (`FilmState` in `app/src/shared/types.ts`). The bridge keeps the last one and sends it again after each new film |
 | load | `{"cmd":"load","file":"<video>","from_start":true}` opens another film. With `from_start` the room goes back to 0:00 first, without it the new film opens where the room is |
 | users | `{"cmd":"users"}` sends the list again |
 | quit | `{"cmd":"quit"}` says goodbye, closes mpv, ends. Closing stdin does the same |
@@ -67,21 +74,34 @@ for that spot, they only follow, until the room is somewhere their film reaches.
 A signal travels as a chat message, so `kind` and `data` together must stay under about 130 characters.
 A friend with plain Syncplay would see it as odd text.
 
-Signals the app uses: `look` with `[name, character, watching]` (sent on joining, when somebody new appears, and when
-the film opens or closes; it can arrive a second before its sender is in `users`), `count` (start of the countdown),
-`ended` (the film is over, back to the sofa). Planned: `react`, `reason` (why somebody paused).
+Signals the app uses: `look` with `[name, character, watching, session]` (sent on joining, when somebody new appears, and when
+the film opens or closes; it can arrive a second before its sender is in `users`; `session` stays the same when somebody
+comes back under a new name), `count` (start of the countdown),
+`ended` (the film is over, back to the sofa), `react` with 1 to 5, `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`
+(why somebody paused; it can arrive before the pause).
+
+## Between the app and the film window
+
+Both ways go through the connection to mpv that Syncplay already has. Never open a second `input-ipc-server`.
+
+- App → film: the command `film`. The bridge passes it on as `script-message-to sofa state <json>`.
+- Film → app: the script sends `script-message sofa-app <json>`, the app gets the event `film`:
+  `react` (1 to 5), `back`, `card` (id of the button), `chat` (text), `language` (`kind`, and `lang` with `title`, or `off`).
+
+Play, pause, jumping, sound and full screen are not in this list. The script does them in mpv, and Syncplay notices, exactly
+as with mpv's own keys.
 
 ## Tested so far
 
 On Linux with Python 3.13, mpv 0.37 and a local server: everything in `test_bridge.py`, plus keyboard pause,
 chat typed in mpv, and showing the hidden window.
 
-On Windows 11 with Python 3.12, mpv 0.42 and a graphics card (RTX 2070): everything in `test_bridge.py` except the
-silently dead line, plus keyboard pause and two 4K windows on `syncplay.pl:8997`. With the app: two film windows on two
-screens, the end of the film, the next episode, closing the film and coming back.
+On Windows 11 with Python 3.12, mpv 0.42 and a graphics card (RTX 2070): everything in `test_bridge.py`, plus keyboard pause
+and two 4K windows on `syncplay.pl:8997`. A pulled network cable is simulated there: a relay swallows everything. With the
+app: two film windows on two screens, all controls, the end of the film, the next episode, closing the film and coming back.
 
-**Not tested yet: Wayland, uosc's timeline, a silently dead line on Windows, a screen in HDR mode. `--hidden`, `load`,
-`at` and `ended` have not run on Linux yet.**
+**Not tested yet: Wayland, a real pulled cable, a screen in HDR mode. `--hidden`, `load`, `at`, `ended`, `--film-folder` and
+the events and commands that belong to it have not run on Linux yet.**
 
 ## Good to know on Windows
 

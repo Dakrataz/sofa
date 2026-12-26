@@ -1,4 +1,6 @@
 /** The bridge's language, see bridge/PROTOCOL.md. */
+import type { FilmState } from '../shared/types.ts'
+
 export interface BridgeUser {
   name: string
   me: boolean
@@ -15,6 +17,11 @@ export type BridgeEvent =
   | { event: 'player_ready' }
   | { event: 'users'; users: BridgeUser[] }
   | { event: 'playback'; paused: boolean; position: number }
+  /** the room stopped or carries on. `by` is the name on the server, null when nobody did anything yet */
+  | { event: 'pause'; paused: boolean; by: string | null; me: boolean; position: number }
+  | { event: 'jump'; position: number; by: string | null; me: boolean }
+  /** somebody pressed something on top of the film */
+  | { event: 'film'; action: string; data: unknown }
   | { event: 'ended' }
   | { event: 'chat'; from: string; me: boolean; text: string }
   | { event: 'signal'; from: string; me: boolean; kind: string; data: unknown }
@@ -27,7 +34,9 @@ export type BridgeCommand =
   | { cmd: 'play' }
   | { cmd: 'pause' }
   | { cmd: 'seek'; position: number }
+  | { cmd: 'chat'; text: string }
   | { cmd: 'signal'; kind: string; data?: unknown }
+  | { cmd: 'film'; state: FilmState }
   | { cmd: 'window'; visible: boolean; fullscreen?: boolean; at?: [number, number] }
   | { cmd: 'load'; file: string; from_start: boolean }
   | { cmd: 'quit' }
