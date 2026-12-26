@@ -13,6 +13,7 @@ interface and listens in on a few of its functions.
 import argparse
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -31,8 +32,11 @@ sys.stdout = sys.stderr       # Syncplay's own prints must not break the JSON st
 def emit(event, **data):
     line = json.dumps({"event": event, **data}, ensure_ascii=True)
     with _out_lock:
-        _out.write(line + "\n")
-        _out.flush()
+        try:
+            _out.write(line + "\n")
+            _out.flush()
+        except OSError:
+            pass            # the app is gone. Closing stdin ends the bridge, and that must not fail here
 
 
 def parse_args():
@@ -46,6 +50,7 @@ def parse_args():
     p.add_argument("--room", required=True)
     p.add_argument("--mpv", required=True, help="path of the mpv program")
     p.add_argument("--file", required=True, help="the video")
+    p.add_argument("--hidden", action="store_true", help="keep the film out of sight and silent until the window command")
     p.add_argument("--mpv-arg", action="append", default=[], help="extra mpv option, can be repeated: --mpv-arg=--fs")
     return p.parse_args()
 
@@ -77,11 +82,29 @@ def write_settings(folder):
     return path
 
 
+def fail(code):
+    """Something the app has to explain to a person. Codes are fixed, see PROTOCOL.md."""
+    emit("error", code=code)
+
+
 def main():
     args = parse_args()
+    if os.name == "nt":
+        from winjob import end_together
+        end_together()
+    # Syncplay says nothing at all about a missing player, and waits forever for a missing film
+    if not (os.path.isfile(args.mpv) or shutil.which(args.mpv)):
+        fail("player_missing")
+        sys.exit(3)
+    if not os.path.isfile(args.file):
+        fail("file_unreadable")
+        sys.exit(3)
+    if args.hidden:
+        args.mpv_arg += ["--window-minimized=yes", "--mute=yes"]
     sys.path.insert(0, os.path.abspath(args.syncplay))
 
     from syncplay import constants, ui
+    from syncplay.messages import getMessage
     from syncplay.ui.consoleUI import ConsoleUI
     from syncplay.ui.ConfigurationGetter import ConfigurationGetter
 
@@ -98,6 +121,12 @@ def main():
         def showErrorMessage(self, message, criticalerror=False):
             print("ERROR", message)
             emit("log", level="error", text=str(message), critical=bool(criticalerror))
+            if criticalerror:
+                fail("server_unreachable" if message == getMessage("connection-failed-notification") else "player_failed")
+                # Syncplay stops now. If mpv was just starting at that moment, it never finishes stopping.
+                last_resort = threading.Timer(3, os._exit, [4])
+                last_resort.daemon = True
+                last_resort.start()
 
         def promptFor(self, prompt=">", message=""):
             return ""                       # never wait for a keyboard that is not there
@@ -136,7 +165,7 @@ def main():
 
     def add_client(self, client):
         original_add_client(self, client)
-        listen_in(client, constants)
+        listen_in(client, constants, args.hidden)
 
     BridgeUI.addClient = add_client
 
@@ -144,9 +173,21 @@ def main():
     SyncplayClientManager().run()
 
 
-def listen_in(client, constants):
+def screen_at(point):
+    """The number mpv gives to the screen at this point (in real pixels), or None if unknown."""
+    if os.name != "nt" or not point:
+        return None
+    import win32api
+    for number, (_, _, (left, top, right, bottom)) in enumerate(win32api.EnumDisplayMonitors()):
+        if left <= point[0] < right and top <= point[1] < bottom:
+            return number
+    return None
+
+
+def listen_in(client, constants, hidden):
     from twisted.internet import reactor, task
     from syncplay.client import SyncplayClient, UiManager
+    from syncplay.players.mpv import MpvPlayer
 
     said_goodbye = set()
     state = {"connected": False, "playback": None}
@@ -215,35 +256,73 @@ def listen_in(client, constants):
         if not self._player:
             self._globalPaused, self._globalPosition, self._lastGlobalUpdate = paused, position, time.time()
     wrap(SyncplayClient, "updateGlobalState", before=follow_room)
+    # The same goes for the position: a film that was just opened is at 0:00, and Syncplay would take that for a
+    # jump of this viewer and move everybody there, back to the beginning.
     SETTLE = 0.6    # seconds for mpv to carry out the correction
-    settle = {"until": None, "done": False}
+    CLOSE = 1.0     # seconds from the room's position that count as "there", Syncplay's own limit for a jump
+    # Somebody with a shorter film may never get there. The server moves the room to whoever is furthest back, so
+    # this viewer keeps reporting the room's state and has no say, until the room is at a spot this film has.
+    TRIES = 5
+    settle = {"until": None, "tries": 0, "done": False, "there": False}
+
+    def unsettle():
+        settle.update(until=None, tries=0, done=False, there=False)
 
     def player_settled():
         return settle["done"]
+
+    def film_is_long_enough(self):
+        file = self.userlist.currentUser.file
+        length = file["duration"] if file else 0
+        return not length or self.getGlobalPosition() < length - CLOSE
 
     original_update = SyncplayClient.updatePlayerStatus
 
     def update_player_status(self, paused, position):
         player = self._player
         if player and not getattr(player, "_fileIsLoaded", lambda: True)():
-            settle.update(until=None, done=False)
-        elif not settle["done"]:
+            unsettle()
+        elif not settle["there"]:
             now = time.monotonic()
-            if settle["until"] is None:
-                settle["until"] = now + SETTLE
+            close = not self._lastGlobalUpdate or abs(position - self.getGlobalPosition()) < CLOSE
+            if settle["until"] is None or (now >= settle["until"] and not close and settle["tries"] < TRIES):
+                settle.update(until=now + SETTLE, tries=settle["tries"] + 1)
                 if self._lastGlobalUpdate and hasattr(player, "setPosition"):
-                    player.setPosition(self.getGlobalPosition())   # loading took time: catch up once
-            if now >= settle["until"] and paused == self.getGlobalPaused():
-                settle["done"] = True
-                emit("player_ready")
-        if not settle["done"] and self._lastGlobalUpdate:
+                    player.setPosition(self.getGlobalPosition())   # loading took time: catch up
+            elif now >= settle["until"] and (paused == self.getGlobalPaused() or settle["done"]):
+                if close:
+                    settle["there"] = paused == self.getGlobalPaused()
+                elif not paused and film_is_long_enough(self):
+                    # A slow disk, a little behind a film that runs. Syncplay catches up from here by itself.
+                    settle["there"] = True
+                    self._playerPosition = position     # as if it had been here all the time: not a jump
+                if not settle["done"]:
+                    settle["done"] = True
+                    emit("player_ready")
+        if not settle["there"] and self._lastGlobalUpdate:
             room = self.getGlobalPaused()
-            if settle["until"] is not None and paused != room and hasattr(player, "_setProperty"):
+            if settle["until"] is not None and paused != room and not settle["done"] and hasattr(player, "_setProperty"):
                 player._setProperty("pause", "yes" if room else "no")
                 player._paused = room
-            paused = room
+            paused, position = room, self.getGlobalPosition()
         return original_update(self, paused, position)
     SyncplayClient.updatePlayerStatus = update_player_status
+
+    # --- the film itself ----------------------------------------------------
+    def before_first_file(self):
+        def on_end(event):
+            if event.get("reason") == "error":
+                fail("file_unreadable")
+        self._listener.mpvpipe.bind_event("end-file", on_end)
+        if hidden:
+            # mpv 0.42 ignores this one at the start when it starts minimized
+            self._setProperty("show-in-taskbar", "no")
+    wrap(MpvPlayer, "_preparePlayer", before=before_first_file)
+
+    def on_end_of_film(self):
+        if settle["there"]:
+            emit("ended")
+    wrap(SyncplayClient, "eofReportedByPlayer", before=on_end_of_film)
 
     # --- playback -----------------------------------------------------------
     def tick():
@@ -277,12 +356,52 @@ def listen_in(client, constants):
         return attempt
 
     def window(c):
-        # mpv starts at once (Syncplay needs it to read the file), but the app may want it out of sight
-        # until the countdown is over: start with --mpv-arg=--window-minimized=yes, then use this.
-        if "visible" in c:
-            client._player._setProperty("window-minimized", "no" if c["visible"] else "yes")
-        if "fullscreen" in c:
-            client._player._setProperty("fullscreen", "yes" if c["fullscreen"] else "no")
+        # mpv starts at once (Syncplay needs it to read the file), but the app wants it out of sight until the
+        # countdown is over: start with --hidden, then use this. Out of sight also means silent: somebody who
+        # joins late has a film that already runs.
+        def put(name, value):
+            # straight to mpv: Syncplay's own queue waits between two commands, and one would see the window grow
+            client._player._listener.mpvpipe.command("set_property", name, value)
+
+        def show():
+            put("show-in-taskbar", "yes")
+            put("window-minimized", "no")
+            if "fullscreen" in c:
+                put("fullscreen", "yes" if c["fullscreen"] else "no")
+            put("mute", "no")
+
+        if c.get("visible") is False:
+            put("mute", "yes")
+            put("window-minimized", "yes")
+            put("fullscreen", "no")
+            put("show-in-taskbar", "no")
+        elif c.get("visible"):
+            screen = screen_at(c.get("at"))
+            if screen is None:
+                show()
+            else:
+                put("fs-screen", str(screen))
+                reactor.callLater(0.15, show)     # mpv would still use the old screen if this came at once
+        elif "fullscreen" in c:
+            put("fullscreen", "yes" if c["fullscreen"] else "no")
+
+    def load(c):
+        path = str(c["file"])
+        if not os.path.isfile(path):
+            fail("file_unreadable")
+            return
+
+        def attempt(tries=0):
+            # A new file starts where the room is. So bring the room to the beginning first, and wait until
+            # the server has confirmed it.
+            if c.get("from_start") and client.getGlobalPosition() > 1 and tries < 30:
+                reactor.callLater(0.1, attempt, tries + 1)
+                return
+            unsettle()
+            client._player.openFile(path)
+        if c.get("from_start"):
+            client.setPosition(0.0)
+        attempt()
 
     commands = {
         "ready": when_settled(lambda c: client.changeReadyState(bool(c.get("value", True)), True)),
@@ -292,6 +411,7 @@ def listen_in(client, constants):
         "chat": lambda c: client.sendChat(str(c["text"])[:MAX_CHAT]),
         "signal": lambda c: signal(str(c["kind"]), c.get("data")),
         "window": when_settled(window),
+        "load": lambda c: load(c),
         "users": lambda c: client.showUserList(),
         "quit": lambda c: quit_politely(),
     }

@@ -1,0 +1,66 @@
+/** Where everything is. Tests can replace parts of it, but only while Sofa is not an installed app. */
+import { existsSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import { app } from 'electron'
+
+interface TestSettings {
+  userData?: string
+  server?: string
+  /** program and first arguments, instead of the real bridge or mpv */
+  bridge?: string[]
+  /** empty: not on this computer */
+  mpv?: string[]
+  /** a name that every computer with internet can look up */
+  knownHost?: string
+  mpvArgs?: string[]
+}
+
+export const testSettings: TestSettings =
+  !app.isPackaged && process.env['SOFA_TEST'] ? (JSON.parse(process.env['SOFA_TEST']) as TestSettings) : {}
+
+if (testSettings.userData) app.setPath('userData', testSettings.userData)
+
+/** The project folder. Milestone 3 puts the bridge and mpv into the installed app. */
+const project = join(app.getAppPath(), '..')
+const windows = process.platform === 'win32'
+
+export const server = testSettings.server ?? 'syncplay.pl:8997'
+export const knownHost = testSettings.knownHost ?? 'example.com'
+
+export const folders = {
+  logs: join(app.getPath('userData'), 'logs'),
+  syncplay: join(app.getPath('userData'), 'syncplay'),
+  mpv: join(app.getPath('userData'), 'mpv'),
+  shaders: join(app.getPath('userData'), 'shaders'),
+}
+
+export const bridgeCommand = (): string[] =>
+  testSettings.bridge ?? [
+    windows ? join(project, '.venv', 'Scripts', 'python.exe') : join(project, '.venv', 'bin', 'python'),
+    join(project, 'bridge', 'sofa_bridge.py'),
+  ]
+
+/** mpv and its first arguments, or null when it is not on this computer. Looks again each time. */
+export function findMpv(): string[] | null {
+  if (testSettings.mpv) return testSettings.mpv.length ? testSettings.mpv : null
+  const name = windows ? 'mpv.exe' : 'mpv'
+  const programs = process.env['ProgramFiles'] ?? 'C:\\Program Files'
+  const places = [
+    join(project, 'mpv'),
+    ...(windows ? [join(programs, 'MPV Player'), join(programs, 'mpv')] : []),
+    ...(process.env['PATH'] ?? '').split(delimiter).filter(Boolean),
+  ]
+  const found = places.map((place) => join(place, name)).find((path) => existsSync(path))
+  return found ? [found] : null
+}
+
+/** Film options for now. Milestone 2 moves them to our own mpv.conf. */
+export const mpvArgs = (): string[] => [
+  `--config-dir=${folders.mpv}`,
+  `--gpu-shader-cache-dir=${folders.shaders}`,
+  `--log-file=${join(folders.logs, 'mpv.log')}`,
+  '--hwdec=auto',
+  '--profile=high-quality',
+  '--title=Sofa',
+  ...(testSettings.mpvArgs ?? []),
+]

@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import { channels as c } from '../shared/channels.ts'
+import type { AppState, SofaApi } from '../shared/types.ts'
+
+const api: SofaApi = {
+  getProfile: () => ipcRenderer.invoke(c.getProfile),
+  newRoomName: () => ipcRenderer.invoke(c.newRoomName),
+  chooseVideo: () => ipcRenderer.invoke(c.chooseVideo),
+  // The path goes straight to the main process, the window never sees it
+  useDroppedVideo: (file) => ipcRenderer.invoke(c.useVideo, webUtils.getPathForFile(file)),
+  takeSeat: (profile) => ipcRenderer.invoke(c.takeSeat, profile),
+  press: (button) => ipcRenderer.send(c.press, button),
+  startWithout: () => ipcRenderer.send(c.startWithout),
+  leave: () => ipcRenderer.send(c.leave),
+  retry: () => ipcRenderer.send(c.retry),
+  dismiss: () => ipcRenderer.send(c.dismiss),
+  copyInvite: () => ipcRenderer.invoke(c.copyInvite),
+  openLogFolder: () => ipcRenderer.send(c.openLogFolder),
+  onState(listener) {
+    const onMessage = (_: IpcRendererEvent, state: AppState): void => listener(state)
+    ipcRenderer.on(c.state, onMessage)
+    void ipcRenderer.invoke(c.getState).then(listener)
+    return () => ipcRenderer.off(c.state, onMessage)
+  },
+}
+
+contextBridge.exposeInMainWorld('sofa', api)

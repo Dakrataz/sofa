@@ -1,0 +1,112 @@
+/* Colours and shapes from design/prototype-source.dc.html */
+:root {
+  --ink: #2a1226;
+  --plum: #4a1e3d;
+  --plum-dark: #371230;
+  --plum-light: #6e3560;
+  --frame: #23101f;
+  --night: #1c0a19;
+  --orange: #ff8a4c;
+  --yellow: #ffd23f;
+  --yellow-dark: #d99a00;
+  --peach: #ffe3d3;
+  --peach-dark: #ffc9ac;
+  --soft: #6b4660;
+  --mist: #ebd5e4;
+  --good: #17603f;
+  --busy: #a33a10;
+  --bad: #a3203a;
+  --title: 'Dela Gothic One', 'M PLUS Rounded 1c', sans-serif;
+  --focus: #4f82ff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Everything to press is at the top. In a short window only the sofa is cut off, and the wheel still scrolls. */
+html {
+  scrollbar-width: none;
+}
+
+body {
+  margin: 0;
+  background: var(--orange);
+  color: var(--ink);
+  font: 500 16px/1.4 'M PLUS Rounded 1c', 'Nunito', system-ui, sans-serif;
+  user-select: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--title);
+  font-weight: 400;
+}
+
+/* The three kinds of buttons */
+.big {
+  min-height: 56px;
+  padding: 0 34px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.pill {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.link {
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
