@@ -130,9 +130,11 @@ export const texts = {
     no_internet: { title: 'No internet', text: 'Your computer is not online. Check your Wi-Fi or cable, then try again.' },
     server_unreachable: { title: 'Nobody answers', text: 'The place where we all meet is not reachable right now. Try again in a few minutes.' },
     player_missing: { title: 'The film player is missing', text: 'Sofa needs the free player mpv to show films. Install it, then try again.' },
+    /** Linux has a place to look for it */
+    playerForLinux: 'Sofa needs the free player mpv to show films. Look for "mpv" in your software store and install it. Then try again.',
     player_failed: { title: 'The film player stopped', text: 'The film could not be shown. Try again.' },
     file_unreadable: { title: 'This video does not open', text: 'The file is broken or not there any more. Pick another one.' },
-  } satisfies Record<ProblemCode, { title: string; text: string }> & Record<'retry' | 'logs' | 'back', string>,
+  } satisfies Record<ProblemCode, { title: string; text: string }> & Record<'retry' | 'logs' | 'back' | 'playerForLinux', string>,
 
   seconds: (n: number) => (n === 1 ? '1 second' : `${n} seconds`),
   minutes: (n: number) => (n === 1 ? '1 minute' : `${n} minutes`),

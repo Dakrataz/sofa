@@ -26,7 +26,8 @@ local act, draw = {}, nil
 local width, height, scale = 0, 0, 1
 
 local function tell(action, data)
-  mp.commandv('script-message', 'sofa-app', utils.format_json({ action = action, data = data }))
+  -- mpv 0.37 gives back two values here. The brackets keep only the first one
+  mp.commandv('script-message', 'sofa-app', (utils.format_json({ action = action, data = data })))
 end
 
 -- --- drawing ----------------------------------------------------------------

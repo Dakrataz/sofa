@@ -3,7 +3,7 @@
 windows.py <title start>                 only look
 windows.py <title start> close           closes them, like the X does
 windows.py <title start> press M-174 B220    clicks there: from the left, middle or right (L, M, R) and from the top or
-                                         bottom (T, B), in the sizes of the design
+                                         bottom (T, B), in the sizes of the design. With "first" only in one window
 windows.py <title start> keys H I RETURN     types
 """
 import json, sys, time
@@ -32,7 +32,7 @@ def keys(hwnd):
 
 def look(hwnd, _):
     title = win32gui.GetWindowText(hwnd)
-    if win32gui.GetClassName(hwnd) == "mpv" and title.startswith(sys.argv[1]):
+    if win32gui.GetClassName(hwnd) == "mpv" and title.startswith(sys.argv[1]) and not (found and "first" in args):
         if what == "close":
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         if what in ("press", "keys"):

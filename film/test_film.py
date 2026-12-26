@@ -157,8 +157,10 @@ class Film:
 
 
 def same(a, b):
-    a, b = (open(os.path.join(PICTURES, name + ".png"), "rb").read() for name in (a, b))
-    return a == b
+    """No difference that anybody could see. On Linux, mpv rounds a little differently in every frame."""
+    a, b = (subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(PICTURES, name + ".png"), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           check=True, capture_output=True).stdout for name in (a, b))
+    return a == b or len(a) == len(b) and max(abs(x - y) for x, y in zip(a, b)) <= 6
 
 
 def near(a, b, by=0.6): return abs(a - b) < by
@@ -220,8 +222,8 @@ def buttons(f, ok):
 
 def keys(f, ok):
     f.set("time-pos", 9)
-    f.key("SPACE"); assert not f.get("pause")
-    f.key("SPACE"); assert f.get("pause")
+    f.key("SPACE"); f.wait(lambda: not f.get("pause"))
+    f.key("SPACE"); f.wait(lambda: f.get("pause"))
     f.set("time-pos", 9)
     f.key("RIGHT"); f.wait(lambda: near(f.get("time-pos"), 19))
     f.key("LEFT"); f.wait(lambda: near(f.get("time-pos"), 9))
@@ -386,6 +388,7 @@ def sizes(a, tmp, film, ok):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--mpv", default="mpv")
+    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet sizes")
     a = p.parse_args()
     os.makedirs(PICTURES, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="sofa-film-")
@@ -405,7 +408,8 @@ if __name__ == "__main__":
                 return sizes(a, folder, film, ok)
             f = Film(a, folder, film, state())
             test(f, ok, *([other] if test is languages else []))
-            wrong = [line for line in open(os.path.join(folder, "mpv.log"), encoding="utf-8", errors="replace") if "[e][sofa" in line or "[f][sofa" in line]
+            wrong = [line for line in open(os.path.join(folder, "mpv.log"), encoding="utf-8", errors="replace")
+                     if "[e][sofa" in line or "[f][sofa" in line or "Error opening memory font" in line]    # not every mpv can read every font format
             assert not wrong, wrong[:3]
         except Exception:
             failed.append(test.__name__)
@@ -415,9 +419,11 @@ if __name__ == "__main__":
                 f.close()
 
     # Each test has its own film window, so they can run side by side
-    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, sizes)]
+    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, sizes) if not a.only or t.__name__ in a.only]
     for t in threads:
         t.start()
+        if a.only:
+            t.join(120)
     for t in threads:
         t.join(120)
     print("ALL PASSED" if not failed else "FAILED: " + ", ".join(failed), flush=True)

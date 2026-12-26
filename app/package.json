@@ -1,6 +1,7 @@
 {
   "name": "sofa",
   "productName": "Sofa",
+  "desktopName": "sofa.desktop",
   "version": "0.1.0",
   "description": "Watch anime and series together, each from your own copy",
   "private": true,
@@ -16,7 +17,9 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "test:app": "electron-vite build && playwright test",
-    "test:real": "electron-vite build && playwright test -c playwright.real.config.ts --grep-invert \"two apps\" && playwright test -c playwright.real.config.ts --grep \"two apps\""
+    "test:real": "electron-vite build && playwright test -c playwright.real.config.ts --grep-invert \"two (packed )?apps\" && playwright test -c playwright.real.config.ts --grep \"two apps\"",
+    "installer": "node ../installer/build.mjs",
+    "test:installed": "playwright test -c playwright.real.config.ts --grep \"two packed apps\""
   },
   "devDependencies": {
     "@fontsource/dela-gothic-one": "^6.0.0",
@@ -26,11 +29,13 @@
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^24.19.5",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  }
+  },
+  "author": "Sofa"
 }

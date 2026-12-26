@@ -29,7 +29,7 @@ class Viewer:
         self.name, self.events, self.cond = name, [], threading.Condition()
         self.log = open(os.path.join(tmp, name + ".log"), "w", encoding="utf-8")
         self.p = subprocess.Popen(
-            [sys.executable, os.path.join(HERE, "sofa_bridge.py"), "--syncplay", a.syncplay,
+            [*([a.bridge] if a.bridge else [sys.executable, os.path.join(HERE, "sofa_bridge.py")]), "--syncplay", a.syncplay,
              "--config-dir", os.path.join(tmp, name), "--host", other.get("host", "127.0.0.1:%d" % PORT), "--name", name,
              "--room", other.get("room", "friday-anime"), "--mpv", other.get("mpv", a.mpv), "--file", other.get("video", a.video),
              "--mpv-arg=--vo=null", "--mpv-arg=--ao=null",
@@ -169,6 +169,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--syncplay", default=os.path.join(HERE, "..", "vendor", "syncplay"))
     p.add_argument("--mpv", default="mpv")
+    p.add_argument("--bridge", help="the packed bridge from installer/out/bridge, in place of the Python file")
     p.add_argument("--video", required=True)
     p.add_argument("--port", type=int, default=PORT, help="another one for each test that runs at the same time")
     a = p.parse_args()

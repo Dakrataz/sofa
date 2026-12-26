@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+  <rect width="512" height="512" rx="112" fill="#FF8A4C"/>
+  <circle cx="256" cy="196" r="148" fill="#FFA873"/>
+  <!-- two friends from behind, as in the waiting room -->
+  <g><path d="M96 330 V232 a62 62 0 0 1 124 0 V330 Z" fill="#F2447F"/></g>
+  <g fill="#2B5BD7"><circle cx="354" cy="146" r="27"/><circle cx="354" cy="230" r="64"/><path d="M322 270 h64 v60 h-64 Z"/></g>
+  <!-- the sofa -->
+  <path d="M92 292 h328 a36 36 0 0 1 36 36 V424 H56 V328 a36 36 0 0 1 36 -36 Z" fill="#4A1E3D"/>
+  <path d="M92 292 h328 a36 36 0 0 1 35 27 H57 a36 36 0 0 1 35 -27 Z" fill="#6B335A"/>
+  <path d="M252 319 h8 V424 h-8 Z" fill="#35132B"/>
+  <rect x="64" y="416" width="384" height="30" fill="#35132B"/>
+  <rect x="28" y="346" width="72" height="104" rx="28" fill="#6B335A"/>
+  <rect x="412" y="346" width="72" height="104" rx="28" fill="#6B335A"/>
+</svg>

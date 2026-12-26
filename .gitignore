@@ -8,3 +8,4 @@ test/*.mkv
 mpv/
 app/test-results/
 film/pictures/
+installer/work/

@@ -105,7 +105,14 @@ def main():
         args.mpv_arg += ["--window-minimized=yes", "--mute=yes"]
     if args.film_folder:
         args.mpv_arg.insert(0, "--config-dir=" + os.path.abspath(args.film_folder))
-    sys.path.insert(0, os.path.abspath(args.syncplay))
+    if getattr(sys, "frozen", False):          # the installed Sofa has Syncplay inside this program
+        # Linux: the program finds its own libraries with this. mpv would inherit it, take them too and not start
+        before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if before:
+            os.environ["LD_LIBRARY_PATH"] = before
+    else:
+        sys.path.insert(0, os.path.abspath(args.syncplay))
 
     from syncplay import constants, ui
     from syncplay.messages import getMessage
@@ -363,6 +370,12 @@ def listen_in(client, constants, hidden, own_drawing):
                 emit("log", level="error", text="our script said something odd: {!r}".format(e))
 
     # --- the film itself ----------------------------------------------------
+    def in_taskbar(player, yes):
+        try:
+            player._listener.mpvpipe.command("set_property", "show-in-taskbar", "yes" if yes else "no")
+        except Exception:
+            pass                            # mpv 0.37 on Linux doesn't know it, and Syncplay would close the film over an error
+
     def before_first_file(self):
         def on_end(event):
             if event.get("reason") == "error":
@@ -371,7 +384,7 @@ def listen_in(client, constants, hidden, own_drawing):
         self._listener.mpvpipe.bind_event("client-message", on_script_message)
         if hidden:
             # mpv 0.42 ignores this one at the start when it starts minimized
-            self._setProperty("show-in-taskbar", "no")
+            in_taskbar(self, False)
     wrap(MpvPlayer, "_preparePlayer", before=before_first_file)
 
     def on_end_of_film(self):
@@ -419,7 +432,7 @@ def listen_in(client, constants, hidden, own_drawing):
             client._player._listener.mpvpipe.command("set_property", name, value)
 
         def show():
-            put("show-in-taskbar", "yes")
+            in_taskbar(client._player, True)
             put("window-minimized", "no")
             if "fullscreen" in c:
                 put("fullscreen", "yes" if c["fullscreen"] else "no")
@@ -429,7 +442,7 @@ def listen_in(client, constants, hidden, own_drawing):
             put("mute", "yes")
             put("window-minimized", "yes")
             put("fullscreen", "no")
-            put("show-in-taskbar", "no")
+            in_taskbar(client._player, False)
         elif c.get("visible"):
             screen = screen_at(c.get("at"))
             if screen is None:

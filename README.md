@@ -1,0 +1,152 @@
+<div align="center">
+<img src="installer/icon.png" width="128" alt="">
+
+# Sofa
+
+**Watch anime and series with your friends, everybody at home, all at the same second.**
+
+[**Download for Windows**](../../releases/latest/download/Sofa-Setup.exe) · [**Download for Linux**](#linux) · [How it works](#watch-together-in-4-steps)
+
+<img src="docs/pictures/film.png" width="860" alt="A film with Sofa's big buttons, the friends at the top and the chat on the right">
+</div>
+
+One of you presses pause, and the film stops for everyone. Somebody's internet breaks, and everyone waits. You chat and
+send hearts right on top of the film.
+
+- **Best quality.** Everybody plays their own copy of the file. Nothing is streamed or squeezed, so 4K, HDR and
+  surround sound stay as they are.
+- **Big, simple buttons.** No accounts, no settings, nothing to set up.
+- **Your video stays on your computer.** Only your name, the room, the chat, and the name, length and size of your
+  video go through the server where you all meet.
+
+## Install it
+
+### Windows
+
+Windows 10 or 11.
+
+1. Download [**Sofa-Setup.exe**](../../releases/latest/download/Sofa-Setup.exe).
+2. Double-click it. That's all: Sofa opens by itself, and there is a new icon on your desktop.
+
+**Does a blue window say "Windows protected your PC"?** That is normal. Sofa is made by hobbyists and has no paid
+certificate, so Windows doesn't know it yet. Click **More info**, then **Run anyway**.
+
+### Linux
+
+| Your Linux | What to do |
+|---|---|
+| Ubuntu 24.04 or newer, Mint 22 or newer, Debian 13 or newer | Download [**Sofa.deb**](../../releases/latest/download/Sofa.deb) and double-click it. It brings the film player along. |
+| Another one | Install **mpv** (0.37 or newer) from your software store. Then download [**Sofa.AppImage**](../../releases/latest/download/Sofa.AppImage), right-click it, allow it to run as a program, and double-click it. |
+
+If the double click does nothing on Ubuntu, open a terminal in the download folder and type:
+
+```
+sudo apt install ./Sofa.deb
+```
+
+The Linux version is new and has only run on a test system so far. If something looks odd, please [tell us](../../issues).
+
+## Watch together in 4 steps
+
+**Everybody needs their own copy of the same video**, as an MKV or MP4 file.
+
+### 1. Take a seat
+
+Type your name, choose who you are, and drop your video into the box.
+
+<img src="docs/pictures/start.png" width="700" alt="The start screen: name, room, five characters and a box for the video">
+
+### 2. Invite your friends
+
+Click **Copy invite** and send it to your friends. They copy it, open Sofa and paste it into **Room**.
+
+<img src="docs/pictures/waiting-room.png" width="700" alt="The waiting room: four friends on a sofa, all of them ready">
+
+### 3. Start
+
+When you are ready, press **I am ready**. When all of you are, press **Start for everyone**.
+
+### 4. Enjoy
+
+Move the mouse and the buttons appear. Press pause and say why, so nobody has to wonder.
+
+<img src="docs/pictures/pause.png" width="700" alt="A card on the film: Alex is getting snacks. Carry on together">
+
+| Key | What it does |
+|---|---|
+| Space | Pause or carry on, for everyone |
+| ← → | 10 seconds back or forward, for everyone |
+| ↑ ↓ | Louder or quieter, only for you |
+| M | Sound off or on, only for you |
+| F | Full screen or window |
+| Enter | Write to everyone |
+
+## If something is wrong
+
+| What you see | What helps |
+|---|---|
+| **"Different file"** in the waiting room | Your files are not the same. Send each other the exact same one. |
+| **"Nobody answers"** | The meeting place on the internet has a break. Try again in a few minutes. |
+| **"The film player is missing"** (Linux) | Install **mpv** from your software store, then press "Try again". |
+| Somebody lost connection | The film stops for everyone after about 13 seconds. Wait for them, or watch without them. |
+| Anything else | Click "Open log folder" on the problem screen and [tell us](../../issues). The log contains names, the room and chat: look before you share it. |
+
+**Good to know:** anybody who knows the name of your room can come in. "New room" makes one that nobody guesses.
+
+## For developers
+
+Sofa is a small [Electron](https://www.electronjs.org) and [Svelte 5](https://svelte.dev) app for the start screen and
+the waiting room. The film plays in [mpv](https://mpv.io), in its own window, and [Syncplay](https://syncplay.pl) keeps
+everybody together.
+
+```
+Electron + Svelte 5        start screen and waiting room
+      | JSON lines
+bridge/sofa_bridge.py      runs Syncplay without its window
+      |
+Syncplay (unmodified)      syncing, rooms, chat, public servers
+      | mpv IPC
+mpv + our Lua script       the film, with our buttons, cards and chat on top
+```
+
+You need [Git](https://git-scm.com), [Node 24](https://nodejs.org), [Python 3.12](https://www.python.org) and, for the
+tests, [ffmpeg](https://ffmpeg.org). "Download ZIP" on GitHub leaves Syncplay out, so clone it:
+
+```
+git clone --recurse-submodules <address of this project>
+cd sofa
+python -m venv .venv
+```
+
+| | Windows (PowerShell) | Linux |
+|---|---|---|
+| Python packages | `.venv\Scripts\pip install -r bridge/requirements.txt` | `.venv/bin/pip install -r bridge/requirements.txt` |
+| The film player | `node installer/get-mpv.mjs` | `sudo apt install mpv` |
+
+Then, in the folder `app`:
+
+```
+npm install
+npm start              # build and open the app
+npm run dev            # the same, and changes show up at once
+npm run check          # types and Svelte
+npm test               # the rules of the room
+npm run test:app       # every screen, with a fake bridge
+npm run test:real      # everything real, opens film windows. Windows only
+npm run installer      # builds the installer into installer/out/app
+npm run test:installed # two packed apps in one room. Windows only
+```
+
+[bridge/PROTOCOL.md](bridge/PROTOCOL.md) explains how the app talks to the bridge.
+
+**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.2.0`. GitHub builds the
+files for Windows and Linux and prepares a draft under "Releases". Look at it and press "Publish release".
+
+## Thanks
+
+Sofa stands on [Syncplay](https://syncplay.pl) (Apache 2.0), [mpv](https://mpv.io) (GPL),
+[Electron](https://www.electronjs.org) (MIT), [Twisted](https://twisted.org) (MIT), and the fonts
+[Dela Gothic One](https://github.com/syakuzen/DelaGothic) and [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS)
+(OFL). The full licences come with every installation, in the folder `resources/licences`.
+
+Sofa contains no films and doesn't help you find any.

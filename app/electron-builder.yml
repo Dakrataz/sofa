@@ -1,0 +1,48 @@
+# Packs Sofa for people who only want to double-click. Run by installer/build.mjs.
+appId: sofa.desktop
+productName: Sofa
+directories:
+  output: ../installer/out/app
+  buildResources: ../installer
+# The Electron of the app itself, which build.mjs makes sure is there
+electronDist: node_modules/electron/dist
+files:
+  - out/**
+  - package.json
+electronLanguages: [en-US, de]
+extraResources:
+  - { from: ../installer/out/bridge, to: bridge }
+  - { from: ../film, to: film, filter: ['**/*', '!test_film.py', '!pictures/**', '!__pycache__/**'] }
+  - { from: ../installer/out/licences, to: licences }
+
+win:
+  target: nsis
+  icon: ../installer/icon.png
+  extraResources:
+    - { from: ../mpv, to: mpv, filter: [mpv.exe] }
+nsis:
+  # No questions and no administrator: it installs only for this person, puts Sofa on the desktop and opens it
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  runAfterFinish: true
+  # Always the same name, so that a link to the newest version keeps working
+  artifactName: Sofa-Setup.${ext}
+
+linux:
+  target: [deb, AppImage]
+  icon: ../installer/icon.png
+  category: AudioVideo
+  executableName: sofa
+  syncDesktopName: true
+  maintainer: Sofa
+  synopsis: Watch films together with friends, each from your own copy
+deb:
+  artifactName: Sofa.${ext}
+  # Installs mpv along with Sofa. Older ones don't know the settings in film/mpv.conf
+  depends: [mpv (>= 0.37), libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0]
+appImage:
+  artifactName: Sofa.${ext}
+toolsets:
+  # The old format needs libfuse2, which new systems don't have any more: a double click would do nothing
+  appimage: 1.0.3

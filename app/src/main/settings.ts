@@ -20,8 +20,8 @@ export const testSettings: TestSettings =
 
 if (testSettings.userData) app.setPath('userData', testSettings.userData)
 
-/** The project folder. Milestone 3 puts the bridge and mpv into the installed app. */
-const project = join(app.getAppPath(), '..')
+/** The project folder, or in the installed app the folder with everything it brings along (see app/electron-builder.yml). */
+const project = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..')
 const windows = process.platform === 'win32'
 
 export const server = testSettings.server ?? 'syncplay.pl:8997'
@@ -34,10 +34,11 @@ export const folders = {
 }
 
 export const bridgeCommand = (): string[] =>
-  testSettings.bridge ?? [
+  testSettings.bridge ??
+  (app.isPackaged ? [join(project, 'bridge', windows ? 'sofa-bridge.exe' : 'sofa-bridge')] : [
     windows ? join(project, '.venv', 'Scripts', 'python.exe') : join(project, '.venv', 'bin', 'python'),
     join(project, 'bridge', 'sofa_bridge.py'),
-  ]
+  ])
 
 /** mpv and its first arguments, or null when it is not on this computer. Looks again each time. */
 export function findMpv(): string[] | null {

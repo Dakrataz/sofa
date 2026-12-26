@@ -9,15 +9,17 @@
   let { code, onchoose }: Props = $props()
 
   const t = texts.problem
-  const text = $derived(t[code])
+  const linux = navigator.userAgent.includes('Linux')
+  const title = $derived(t[code].title)
+  const text = $derived(code === 'player_missing' && linux ? t.playerForLinux : t[code].text)
   let main = $state<HTMLButtonElement>()
 
   $effect(() => main?.focus())
 </script>
 
 <div class="screen" role="alertdialog" aria-labelledby="problem" aria-describedby="what">
-  <h1 id="problem">{text.title}</h1>
-  <p id="what">{text.text}</p>
+  <h1 id="problem">{title}</h1>
+  <p id="what">{text}</p>
   <div class="buttons">
     {#if code === 'file_unreadable'}
       <button class="big" bind:this={main} onclick={onchoose}>{texts.room.otherVideo}</button>
