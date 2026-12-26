@@ -4,6 +4,7 @@
   "desktopName": "sofa.desktop",
   "version": "0.1.0",
   "description": "Watch anime and series together, each from your own copy",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",

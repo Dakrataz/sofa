@@ -1,3 +1,5 @@
+Sofa itself has the MIT licence: sofa.txt
+
 Sofa contains or uses these programs. Their licences are in this folder.
 
 mpv (only inside the Windows version, unchanged)

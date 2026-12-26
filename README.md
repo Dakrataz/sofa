@@ -142,6 +142,11 @@ npm run test:installed # two packed apps in one room. Windows only
 **A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.2.0`. GitHub builds the
 files for Windows and Linux and prepares a draft under "Releases". Look at it and press "Publish release".
 
+## Licence
+
+Sofa is free for everyone: use it, change it and share it. All it asks is that you keep the text of its licence, the
+[MIT licence](LICENSE), with your copy. The programs and fonts it builds on have their own licences, see below.
+
 ## Thanks
 
 Sofa stands on [Syncplay](https://syncplay.pl) (Apache 2.0), [mpv](https://mpv.io) (GPL),

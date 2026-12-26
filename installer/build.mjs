@@ -31,6 +31,7 @@ run(python, ['-m', 'PyInstaller', 'installer/sofa-bridge.spec', '--noconfirm', '
 const licences = join(out, 'licences')
 mkdirSync(licences, { recursive: true })
 cpSync(join(project, 'licences'), licences, { recursive: true })
+cpSync(join(project, 'LICENSE'), join(licences, 'sofa.txt'))
 cpSync(join(project, 'vendor/syncplay/LICENSE'), join(licences, 'syncplay.txt'))
 if (windows) cpSync(join(project, 'mpv/LICENSE.GPL'), join(licences, 'mpv.txt'))
 run(python, ['installer/python_licences.py', join(licences, 'python-packages.txt')])
