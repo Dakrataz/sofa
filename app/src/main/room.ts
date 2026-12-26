@@ -4,11 +4,15 @@
  */
 import { clock, episodeText, lengthDifference, readFilmName } from '../shared/film.ts'
 import { texts } from '../shared/texts.ts'
+import { isNewer, tidyVersion } from '../shared/versions.ts'
 import {
   LOOK_COUNT,
   NAME_MAX,
+  POSES,
   REACTION_COUNT,
   REASONS,
+  THEME_COUNT,
+  WEAR_COUNT,
   type AppState,
   type ChatLine,
   type FilmState,
@@ -16,6 +20,7 @@ import {
   type MainButton,
   type Person,
   type Phase,
+  type Pose,
   type ProblemCode,
   type Profile,
   type Reason,
@@ -40,9 +45,13 @@ export interface MyVideo {
 interface Friend {
   name: string
   look: number
+  wears: number
+  asleep: boolean
   watching: boolean
   /** Stays the same when the connection drops and the server knows them under a new name */
   session: string
+  /** of their Sofa. Empty for 0.1.0, which does not tell */
+  version: string
   /** who came later has a higher number */
   n: number
 }
@@ -52,8 +61,17 @@ interface Gone {
   id: string
   name: string
   look: number
+  wears: number
   session: string
   how: 'lost' | 'left' | 'back'
+}
+
+/** How the room looks. Everybody tells what they know, and the choice with the highest turn is the newest one. */
+interface Decor {
+  theme: number
+  turn: number
+  /** The session of who chose it. Decides when two people choose at the same moment, the same way for everyone. */
+  by: string
 }
 
 export interface RoomState {
@@ -82,6 +100,12 @@ export interface RoomState {
 
   /** my own, see Friend */
   session: string
+  version: string
+  /** no mouse and no keys for a while */
+  asleep: boolean
+  decor: Decor
+  /** Who waves or reacts on the sofa right now. My own is under ME, because the server may rename me. */
+  moods: Record<string, { pose: Pose; n: number }>
   /** names the server had for me before my connection dropped. It takes a while to notice that they are nobody. */
   oldNames: string[]
   /** the server has told us where the room is */
@@ -118,6 +142,13 @@ export type Input =
   | { type: 'video'; mine: MyVideo }
   /** somebody picked a file that is not a film */
   | { type: 'badVideo' }
+  /** 1 to 5, on the sofa. On top of the film the script reports it, see `onFilm`. */
+  | { type: 'react'; kind: number }
+  | { type: 'theme'; theme: number }
+  | { type: 'light'; on: boolean }
+  | { type: 'asleep'; asleep: boolean }
+  /** the mood with this number is over */
+  | { type: 'calm'; n: number }
   | { type: 'leave' }
   | { type: 'retry' }
   | { type: 'dismiss' }
@@ -135,13 +166,16 @@ export type Effect =
   | { do: 'load'; fromStart: boolean }
   | { do: 'showFilm' }
   | { do: 'focusApp' }
-  /** for the next time: where we stopped in this film, and the chosen languages */
+  /** for the next time: where we stopped in this film, the chosen languages and the chosen room */
   | { do: 'rememberPlace' }
+  | { do: 'rememberProfile' }
   | { do: 'rememberLanguages' }
   /** find out whether it is the internet or the server, then report a problem */
   | { do: 'diagnose' }
   | { do: 'timer'; timer: Timer; ms: number }
   | { do: 'cancel'; timer: Timer }
+  /** several people can react at once, so each mood has its own end */
+  | { do: 'calm'; n: number; ms: number }
 
 export type Step = [RoomState, Effect[]]
 
@@ -149,6 +183,9 @@ export const COUNT_STEP = 800
 const SEAT_TIMEOUT = 25_000
 const NOTE_TIME = 7_000
 const MAX_FAILED_STARTS = 3
+export const MOOD_TIME = 4_000
+const TURN_MAX = 9_999
+const ME = ''
 const CHAT_LINES = 4
 const CHAT_MAX = 150
 
@@ -171,6 +208,10 @@ export const emptyRoom = (profile: Profile): RoomState => ({
   noBridge: false,
   ending: 'no',
   session: '',
+  version: '',
+  asleep: false,
+  decor: { theme: profile.theme, turn: 0, by: '' },
+  moods: {},
   oldNames: [],
   roomKnown: false,
   carriedOn: false,
@@ -190,20 +231,31 @@ export const emptyRoom = (profile: Profile): RoomState => ({
 const outside = (s: RoomState, profile = s.profile): RoomState => ({
   ...emptyRoom(profile),
   mine: s.mine,
+  decor: { theme: profile.theme, turn: 0, by: s.session },
   session: s.session,
+  version: s.version,
   languages: s.languages,
 })
 
 const send = (command: BridgeCommand): Effect => ({ do: 'send', command })
 
-/** Who I am, for the other apps. */
-const introduce = (s: RoomState): Effect =>
-  send({ cmd: 'signal', kind: 'look', data: [s.profile.name, s.profile.look, s.phase === 'film' ? 1 : 0, s.session] })
+/** Who I am and which room I see, for the other apps. 0.1.0 reads the first four and ignores the rest. */
+const introduce = (s: RoomState): Effect => {
+  const { name, look, wears } = s.profile
+  const { theme, turn, by } = s.decor
+  return send({ cmd: 'signal', kind: 'look', data: [name, look, s.phase === 'film' ? 1 : 0, s.session, s.version, wears, s.asleep ? 1 : 0, theme, turn, by] })
+}
 
 export const seated = (s: RoomState): boolean => s.phase === 'waiting' || s.phase === 'counting' || s.phase === 'film'
 
 function say(s: RoomState, note: string): Step {
   return [{ ...s, note }, [{ do: 'timer', timer: 'noteTimeout', ms: NOTE_TIME }]]
+}
+
+/** Somebody moves for a moment. */
+function move(s: RoomState, who: string, pose: Pose): Step {
+  const n = s.n + 1
+  return [{ ...s, n, moods: { ...s.moods, [who]: { pose, n } } }, [{ do: 'calm', n, ms: MOOD_TIME }]]
 }
 
 export function step(s: RoomState, input: Input): Step {
@@ -234,6 +286,28 @@ export function step(s: RoomState, input: Input): Step {
 
     case 'badVideo':
       return s.phase === 'waiting' ? say(s, texts.start.hint.unreadable) : [s, []]
+
+    case 'react':
+      return canReact(s) && isReaction(input.kind) ? [s, [send({ cmd: 'signal', kind: 'react', data: input.kind })]] : [s, []]
+
+    case 'theme': {
+      if (!seated(s) || !isBelow(THEME_COUNT, input.theme) || input.theme === s.decor.theme) return [s, []]
+      const decor: Decor = { theme: input.theme, turn: Math.min(s.decor.turn + 1, TURN_MAX), by: s.session }
+      const next = { ...s, decor, profile: { ...s.profile, theme: input.theme } }
+      return [next, [...(s.online ? [introduce(next)] : []), { do: 'rememberProfile' }]]
+    }
+
+    case 'light':
+      return input.on === s.profile.light ? [s, []] : [{ ...s, profile: { ...s.profile, light: input.on } }, [{ do: 'rememberProfile' }]]
+
+    case 'asleep': {
+      if (s.phase !== 'waiting' || input.asleep === s.asleep) return [s, []]
+      const next = { ...s, asleep: input.asleep }
+      return [next, s.online ? [introduce(next)] : []]
+    }
+
+    case 'calm':
+      return [{ ...s, moods: Object.fromEntries(Object.entries(s.moods).filter(([, mood]) => mood.n !== input.n)) }, []]
 
     case 'leave':
       return [
@@ -283,8 +357,9 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
       }
       const phase = s.phase === 'seating' ? 'waiting' : s.phase
       const note = s.note === texts.note.offline ? null : s.note
-      const next = { ...s, online: true, phase, note, stop: s.phase === 'film' ? { by: null, me: false, reason: null, welcome: true } : null }
-      const effects: Effect[] = [{ do: 'cancel', timer: 'seatTimeout' }, introduce(next)]
+      const there: RoomState = { ...s, online: true, phase, note, stop: s.phase === 'film' ? { by: null, me: false, reason: null, welcome: true } : null }
+      const [next, waving] = s.phase === 'seating' ? move(there, ME, 'wave') : [there, []]
+      const effects: Effect[] = [{ do: 'cancel', timer: 'seatTimeout' }, introduce(next), ...waving]
       if (s.wantsReady) effects.push(send({ cmd: 'ready', value: true }))
       return [next, effects]
     }
@@ -297,9 +372,18 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
       const myOldName = s.users.find((u) => u.me)?.name
       const myName = e.users.find((u) => u.me)?.name
       const renamed = myOldName !== undefined && myName !== undefined && myOldName !== myName
-      const [next, effects] = carryOn({ ...s, users: e.users, oldNames: renamed ? [...s.oldNames, myOldName] : s.oldNames })
-      const newcomers = e.users.some((u) => !u.me && !before.has(u.name))
-      return [next, newcomers && s.online ? [introduce(next), ...effects] : effects]
+      const newcomers = e.users.filter((u) => !u.me && !before.has(u.name)).map((u) => u.name)
+      // Right after I came, the list may still grow by people who have been here for long. They don't wave.
+      const settled = s.carriedOn && s.phase === 'waiting'
+      let [next, effects] = carryOn({ ...s, users: e.users, oldNames: renamed ? [...s.oldNames, myOldName] : s.oldNames })
+      if (settled && newcomers.length > 0) next = settleDecor(next)
+      if (newcomers.length > 0 && s.online) effects = [introduce(next), ...effects]
+      for (const name of settled ? newcomers.filter((name) => !isBack(next, name)) : []) {
+        const [moved, more] = move(next, name, 'wave')
+        next = moved
+        effects = [...effects, ...more]
+      }
+      return [next, effects]
     }
 
     case 'playback': {
@@ -366,7 +450,7 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
       const returned = friend !== undefined && friend.session !== '' && Object.values(friends).some((f) => f.session === friend.session)
       if (s.phase === 'film') {
         const how = returned ? 'back' : e.reason
-        const gone: Gone = { id: e.name, name, look: friend?.look ?? 1, session: friend?.session ?? '', how }
+        const gone: Gone = { id: e.name, name, look: friend?.look ?? 1, wears: friend?.wears ?? 0, session: friend?.session ?? '', how }
         const told: RoomState = { ...next, gone: [...s.gone.filter((g) => g.id !== e.name && !same(g, gone)), gone], asking: true, waiting: false, stop: null }
         return returned ? [told, []] : say(told, e.reason === 'left' ? texts.note.left(name) : texts.note.lost(name))
       }
@@ -387,18 +471,26 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
 
 function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: unknown): Step {
   if (kind === 'look' && !me && Array.isArray(data)) {
-    const [name, look, watching, session] = data as unknown[]
+    const [name, look, watching, session, version, wears, asleep, theme, turn, by] = data as unknown[]
     if (typeof name !== 'string' || !name.trim() || typeof look !== 'number') return [s, []]
     const known = s.friends[from]
     const friend: Friend = {
       name: name.trim().slice(0, NAME_MAX),
       look: look >= 0 && look < LOOK_COUNT ? Math.floor(look) : 0,
+      wears: isBelow(WEAR_COUNT, wears) ? wears : 0,
+      asleep: asleep === 1,
       watching: watching === 1,
       session: typeof session === 'string' ? session.slice(0, 12) : '',
+      version: tidyVersion(version),
       n: known?.n ?? s.n,
     }
-    const next: RoomState = { ...s, n: s.n + 1, friends: { ...s.friends, [from]: friend } }
-    if (s.phase !== 'film') return [next, []]
+    const theirs: Decor | null = isBelow(THEME_COUNT, theme) && isBelow(TURN_MAX + 1, turn) && typeof by === 'string' ? { theme, turn, by: by.slice(0, 12) } : null
+    const next: RoomState = { ...s, n: s.n + 1, friends: { ...s.friends, [from]: friend }, decor: theirs && isNewerDecor(theirs, s.decor) ? theirs : s.decor }
+    if (s.phase !== 'film') {
+      if (s.moods[from]?.pose !== 'wave' || !isBack(next, from)) return [next, []]
+      const { [from]: _, ...moods } = s.moods // only the connection was gone for a moment
+      return [{ ...next, moods }, []]
+    }
     const was = s.gone.find((g) => same(g, friend))
     if (was) {
       const gone: Gone[] = s.gone.flatMap((g) => (g !== was ? [g] : s.asking ? [{ ...g, id: from, how: 'back' as const }] : []))
@@ -409,8 +501,10 @@ function onSignal(s: RoomState, from: string, me: boolean, kind: string, data: u
     if (s.expected.includes(from)) return [{ ...next, expected: s.expected.filter((id) => id !== from) }, []]
     return [write(next, from, false, texts.film.isHere), []]
   }
-  if (kind === 'react' && s.phase === 'film' && typeof data === 'number' && Number.isInteger(data) && data >= 1 && data <= REACTION_COUNT) {
-    return [{ ...s, n: s.n + 1, pop: { n: s.n + 1, kind: data, who: nameOf(s, from, me) } }, []]
+  if (kind === 'react' && isReaction(data)) {
+    if (s.phase === 'film') return [{ ...s, n: s.n + 1, pop: { n: s.n + 1, kind: data, who: nameOf(s, from, me) } }, []]
+    const pose = POSES[POSES.length - 1 - REACTION_COUNT + data]
+    return s.phase === 'waiting' && pose ? move(s, me ? ME : from, pose) : [s, []]
   }
   if (kind === 'reason' && s.phase === 'film') {
     const reason = data === 'sofa' ? data : REASONS.find((known) => known === data)
@@ -453,7 +547,7 @@ function onPress(s: RoomState, button: MainButton): Step {
 }
 
 function openFilm(s: RoomState): Step {
-  const next: RoomState = { ...s, phase: 'film', count: 0, note: null, ...nobodyStopped, gone: [], pop: null, expected: s.users.filter((u) => !u.me && u.ready).map((u) => u.name) }
+  const next: RoomState = { ...s, phase: 'film', count: 0, note: null, ...nobodyStopped, gone: [], pop: null, asleep: false, moods: {}, expected: s.users.filter((u) => !u.me && u.ready).map((u) => u.name) }
   const effects: Effect[] = [{ do: 'cancel', timer: 'countdown' }, { do: 'showFilm' }]
   if (s.starter) effects.push(send({ cmd: 'play' }))
   return [next, [...effects, introduce(next)]]
@@ -540,10 +634,28 @@ const sameFilm = (a: string, b: string): boolean => {
 const othersHave = (s: RoomState, fileName: string): boolean =>
   present(s).some((u) => !u.me && u.file !== null && sameFilm(u.file.name, fileName))
 
+// --- how the room looks -------------------------------------------------------
+
+const isBelow = (end: number, value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < end
+const isReaction = (value: unknown): value is number => isBelow(REACTION_COUNT + 1, value) && value > 0
+const canReact = (s: RoomState): boolean => s.phase === 'waiting' && s.online
+
+const isNewerDecor = (a: Decor, b: Decor): boolean => (a.turn === b.turn ? a.by > b.by : a.turn > b.turn)
+
+/** I was here first, so newcomers find the room as I see it, and don't bring their own. */
+const settleDecor = (s: RoomState): RoomState => (s.decor.turn === 0 ? { ...s, decor: { ...s.decor, turn: 1 } } : s)
+
+/** The server has them under a new name, but they never really left. */
+function isBack(s: RoomState, name: string): boolean {
+  const session = s.friends[name]?.session
+  return Boolean(session) && Object.entries(s.friends).some(([id, f]) => id !== name && f.session === session)
+}
+
 /** The first one with this film in an empty room takes the room to where we stopped. All others follow the room. */
 function carryOn(s: RoomState): Step {
   if (s.carriedOn || s.phase !== 'waiting' || !s.playerReady || !s.online || !s.roomKnown || !s.mine || !s.users.length) return [s, []]
-  const next = { ...s, carriedOn: true }
+  const alone = present(s).every((u) => u.me)
+  const next = { ...(alone ? settleDecor(s) : s), carriedOn: true }
   const { place } = s.mine
   if (place === null || s.position >= 5 || filmIsOn(s) || othersHave(s, s.mine.fileName)) return [next, []]
   return [{ ...next, position: place }, [send({ cmd: 'seek', position: place })]]
@@ -587,6 +699,8 @@ function onBridgeEnded(s: RoomState): Step {
     ending: 'no',
     roomKnown: false,
     carriedOn: false,
+    asleep: false,
+    moods: {},
     ...nobodyStopped,
     gone: [],
   }
@@ -667,7 +781,17 @@ function statusOf(s: RoomState, u: BridgeUser): [string, Tone] {
     if (u.sameFile === false) return [howDifferent(s, u.file), 'busy']
     if (s.friends[u.name]?.watching) return [t.watching, 'good']
   }
-  return isReady(s, u) ? [t.ready, 'good'] : [t.notReady, 'busy']
+  if (isReady(s, u)) return [t.ready, 'good']
+  return isAsleep(s, u) ? [t.asleep, 'plain'] : [t.notReady, 'busy']
+}
+
+const isAsleep = (s: RoomState, u: BridgeUser): boolean => (u.me ? s.asleep : s.friends[u.name]?.asleep === true)
+
+function poseOf(s: RoomState, u: BridgeUser): Pose {
+  // Behind the film nobody moves. It needs the whole computer.
+  if (s.phase === 'film' || s.friends[u.name]?.watching) return 'sit'
+  if (isAsleep(s, u)) return 'sleep'
+  return isReady(s, u) ? 'eat' : 'sit'
 }
 
 function howDifferent(s: RoomState, theirs: { name: string; duration: number }): string {
@@ -680,21 +804,34 @@ function howDifferent(s: RoomState, theirs: { name: string; duration: number }):
   return (myFile && lengthDifference(myFile.duration, theirs.duration)) ?? texts.status.different
 }
 
+/** Null while nobody told us: a friend who just came, or one with plain Syncplay. */
+const versionOf = (s: RoomState, u: BridgeUser): string | null => (u.me ? s.version : (s.friends[u.name]?.version ?? null))
+
 export function peopleOf(s: RoomState): Person[] {
+  const versions = present(s).flatMap((u) => versionOf(s, u) ?? [])
   const people = present(s).map((u): Person => {
-    const [status, tone] = statusOf(s, u)
     const friend = s.friends[u.name]
+    const version = versionOf(s, u)
+    const mood = s.moods[u.me ? ME : u.name]
+    const known = statusOf(s, u)
+    const [status, tone] = !u.me && mood?.pose === 'wave' && (!u.file || known[0] === texts.status.notReady) ? [texts.status.joined, known[1]] : known
     return {
       id: u.name,
       me: u.me,
       name: u.me ? s.profile.name : (friend?.name ?? plainName(u.name)),
       look: u.me ? s.profile.look : (friend?.look ?? 1),
+      wears: u.me ? s.profile.wears : (friend?.wears ?? 0),
+      pose: mood?.pose ?? poseOf(s, u),
+      beat: mood?.n ?? 0,
       status,
       tone,
+      older: version !== null && versions.some((v) => isNewer(v, version)),
     }
   })
   if (!people.some((p) => p.me)) {
-    people.push({ id: '', me: true, name: s.profile.name, look: s.profile.look, status: texts.status.looking, tone: 'busy' })
+    const { name, look, wears } = s.profile
+    const mood = s.moods[ME]
+    people.push({ id: '', me: true, name, look, wears, pose: mood?.pose ?? 'sit', beat: mood?.n ?? 0, status: texts.status.looking, tone: 'busy', older: false })
   }
   // I sit on the left, and nobody changes seats when somebody else arrives
   return people.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
@@ -725,6 +862,8 @@ export function view(s: RoomState): AppState {
   return {
     phase: s.phase,
     room: s.profile.room,
+    theme: s.decor.theme,
+    canReact: canReact(s),
     video: s.mine?.video ?? null,
     subtitle: subtitleOf(s),
     people: seated(s) ? peopleOf(s) : [],

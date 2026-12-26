@@ -15,6 +15,11 @@ export interface World {
   problem(code: ProblemCode): void
   rememberPlace(film: MyVideo): void
   rememberLanguages(languages: Languages): void
+  rememberProfile(profile: Profile): void
+  /** seconds since somebody used mouse or keys, in any window */
+  idle(): number
+  /** after how many of these seconds somebody is asleep */
+  sleepAfter: number
 }
 
 export interface Me {
@@ -22,21 +27,25 @@ export interface Me {
   languages: Languages
   /** made up new each time Sofa starts */
   session: string
+  version: string
   /** asked once Electron is ready */
   setup: () => Setup
 }
 
+const LOOK_EVERY = 2_000
+
 export class Runner {
   #state: RoomState
   #bridge: Bridge | null = null
-  #timers = new Map<Timer, NodeJS.Timeout>()
+  #timers = new Map<Timer | `calm ${number}`, NodeJS.Timeout>()
+  #sleep: NodeJS.Timeout | undefined
   #world: World
   #setup: () => Setup
   /** what the film window knows already */
   #shown = ''
 
   constructor(me: Me, world: World) {
-    this.#state = { ...emptyRoom(me.profile), languages: me.languages, session: me.session }
+    this.#state = { ...emptyRoom(me.profile), languages: me.languages, session: me.session, version: me.version }
     this.#setup = me.setup
     this.#world = world
   }
@@ -49,18 +58,23 @@ export class Runner {
     return this.#state.mine !== null
   }
 
+  get light(): boolean {
+    return this.#state.profile.light
+  }
+
   sit(profile: Profile): void {
     const { mine, phase } = this.#state
     if (mine && phase === 'start') this.handle({ type: 'seat', profile, mine })
   }
 
   handle(input: Input): void {
-    const before = this.#state.problem
+    const { problem: before, phase } = this.#state
     const [next, effects] = step(this.#state, input)
     const changed = next !== this.#state
     this.#state = next
     if (next.problem && next.problem !== before) this.#world.problem(next.problem)
     for (const effect of effects) this.#carryOut(effect)
+    if (next.phase !== phase) this.#watchForSleep()
     if (changed) this.#world.changed(this.view)
     this.#showOnFilm()
   }
@@ -74,7 +88,19 @@ export class Runner {
     this.#bridge.send({ cmd: 'film', state })
   }
 
+  /** Only while waiting. Counts from the moment somebody sat down, because during a film the mouse rests for two hours. */
+  #watchForSleep(): void {
+    clearInterval(this.#sleep)
+    if (this.#state.phase !== 'waiting') return
+    const since = Date.now()
+    this.#sleep = setInterval(() => {
+      const seconds = Math.min(this.#world.idle(), (Date.now() - since) / 1000)
+      this.handle({ type: 'asleep', asleep: seconds >= this.#world.sleepAfter })
+    }, LOOK_EVERY)
+  }
+
   async close(): Promise<void> {
+    clearInterval(this.#sleep)
     for (const timer of this.#timers.values()) clearTimeout(timer)
     this.#timers.clear()
     const bridge = this.#bridge
@@ -124,6 +150,18 @@ export class Runner {
       case 'rememberLanguages':
         this.#world.rememberLanguages(this.#state.languages)
         return
+      case 'rememberProfile':
+        this.#world.rememberProfile(this.#state.profile)
+        return
+      case 'calm': {
+        const { n, ms } = effect
+        const calm = (): void => {
+          this.#timers.delete(`calm ${n}`)
+          this.handle({ type: 'calm', n })
+        }
+        this.#timers.set(`calm ${n}`, setTimeout(calm, ms))
+        return
+      }
       case 'diagnose':
         void this.#world.diagnose().then((code) => {
           // The answer takes a moment. Maybe somebody left, or the server answered after all.

@@ -1,5 +1,7 @@
 /** Starts real Sofa windows for a test, each with its own user data folder. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, test as base, type ElectronApplication, type Page } from '@playwright/test'
@@ -50,6 +52,21 @@ export async function openSofa(options: Options, folder: string): Promise<Sofa> 
       await page.getByRole('button', { name: 'Take a seat' }).click()
     },
   }
+}
+
+/** Stands in for GitHub and answers this. Null: it never answers. */
+export async function github(answer: unknown, status = 200): Promise<{ url: string; asked: () => number; close: () => void }> {
+  let asked = 0
+  const server = createServer((_, res) => {
+    asked++
+    if (answer !== null) res.writeHead(status, { 'content-type': 'application/json' }).end(typeof answer === 'string' ? answer : JSON.stringify(answer))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const close = (): void => {
+    server.close()
+    server.closeAllConnections()
+  }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, asked: () => asked, close }
 }
 
 export const test = base.extend<{ room: FakeRoom; open: (options?: Options) => Promise<Sofa> }>({

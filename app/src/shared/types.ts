@@ -1,6 +1,10 @@
 /** What the main process and the window tell each other. No paths and no processes in here. */
 
 export const LOOK_COUNT = 5
+/** nothing, headphones, bow, party hat */
+export const WEAR_COUNT = 4
+/** orange living room, rainy apartment, cinema, cozy cabin */
+export const THEME_COUNT = 4
 export const NAME_MAX = 14
 export const ROOM_MAX = 24
 
@@ -8,6 +12,12 @@ export interface Profile {
   name: string
   room: string
   look: number
+  /** 0: nothing */
+  wears: number
+  /** the room this person chose last */
+  theme: number
+  /** For a slow computer: nothing moves, and the film is easier to draw. Only for this person. */
+  light: boolean
 }
 
 /** The chosen video, as people see it. */
@@ -29,14 +39,24 @@ export type ProblemCode =
 
 export type Tone = 'good' | 'busy' | 'plain'
 
+/** What somebody does on the sofa. The last five belong to the reactions, in their order. */
+export const POSES = ['sit', 'eat', 'sleep', 'wave', 'heart', 'laugh', 'wow', 'cry', 'corn'] as const
+export type Pose = (typeof POSES)[number]
+
 export interface Person {
   /** unique in the room, not for showing */
   id: string
   name: string
   look: number
+  wears: number
+  pose: Pose
+  /** a new number each time somebody reacts, so that the same movement can start again */
+  beat: number
   me: boolean
   status: string
   tone: Tone
+  /** somebody else in the room has a newer Sofa */
+  older: boolean
 }
 
 /** start → seating → waiting → counting → film → waiting */
@@ -48,6 +68,9 @@ export type MainButton = 'ready' | 'undo' | 'start' | 'join' | 'show'
 export interface AppState {
   phase: Phase
   room: string
+  /** the same for everyone in the room */
+  theme: number
+  canReact: boolean
   video: Video | null
   /** the second line under the title, such as "Episode 4, carries on from 08:42" */
   subtitle: string
@@ -105,9 +128,11 @@ export interface FilmState {
   title: string
   episode: string
   online: boolean
-  /** no movement, for people who asked their computer for that */
+  /** no movement, for people who asked their computer or Sofa for that */
   quiet: boolean
-  people: { look: number; plate: string; away: boolean }[]
+  /** easier to draw, for a slow computer */
+  light: boolean
+  people: { look: number; wears: number; plate: string; away: boolean }[]
   chat: ChatLine[]
   /** the newest reaction. `kind` counts from 1, as Lua does */
   pop: { n: number; kind: number; who: string } | null
@@ -124,11 +149,21 @@ export interface SofaApi {
   press(button: MainButton): void
   startWithout(): void
   startOver(): void
+  /** 1 to 5 */
+  react(kind: number): void
+  /** changes the room for everyone in it */
+  pickTheme(theme: number): void
+  /** help a slow computer, or not */
+  setLight(on: boolean): void
   leave(): void
   retry(): void
   /** closes the problem card without trying again */
   dismiss(): void
   copyInvite(): Promise<void>
   openLogFolder(): void
+  /** the number of a newer Sofa, or null. Waits for the answer from the internet */
+  getUpdate(): Promise<string | null>
+  /** opens the page with the newest Sofa in the browser */
+  openDownload(): void
   onState(listener: (state: AppState) => void): () => void
 }

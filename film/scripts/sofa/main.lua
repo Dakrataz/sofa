@@ -134,7 +134,7 @@ local function pop(kind, who)
   while taken[place] do place = place + 1 end
   if place > 3 then place = 1 end
   S.pops[#S.pops + 1] = { kind = kind, who = who, at = mp.get_time(), place = place }
-  if not rising then rising = mp.add_periodic_timer(1 / 30, draw_reactions) end
+  if not rising then rising = mp.add_periodic_timer(S.app.quiet and 0.25 or 1 / 30, draw_reactions) end
   draw_reactions()
 end
 
@@ -413,6 +413,7 @@ mp.register_script_message('state', function(json)
   if type(app) ~= 'table' then return end
   local old = S.app
   S.app = app
+  if (app.light or false) ~= (old and old.light or false) then mp.commandv('apply-profile', 'light', app.light and 'apply' or 'restore') end
   S.now = mp.get_time()
   for _, m in ipairs(app.chat) do if not S.heard[m.n] then S.heard[m.n] = old and S.now or -math.huge end end
   local card, card_before = app.card and app.card.title, old and old.card and old.card.title

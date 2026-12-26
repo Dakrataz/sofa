@@ -30,9 +30,9 @@ NAMES = {"en": "English", "de": "German", "ja": "Japanese", "fr": "French"}
 
 def state(**more):
     return {
-        "words": WORDS, "title": "Harbour of Paper Birds", "episode": "Episode 4", "online": True, "quiet": False,
-        "people": [{"look": 0, "plate": "Alex", "away": False}, {"look": 3, "plate": "Mia", "away": False},
-                   {"look": 4, "plate": "Jonas", "away": False}, {"look": 2, "plate": "Theo", "away": False}],
+        "words": WORDS, "title": "Harbour of Paper Birds", "episode": "Episode 4", "online": True, "quiet": False, "light": False,
+        "people": [{"look": 0, "wears": 0, "plate": "Alex", "away": False}, {"look": 3, "wears": 3, "plate": "Mia", "away": False},
+                   {"look": 4, "wears": 1, "plate": "Jonas", "away": False}, {"look": 2, "wears": 2, "plate": "Theo", "away": False}],
         "chat": [{"n": 1, "who": "Mia", "ink": "9DB8FF", "text": "the lighthouse!!"},
                  {"n": 2, "who": "Jonas", "ink": "FFD23F", "text": "no spoilers, Theo"},
                  {"n": 3, "who": "Theo", "ink": "FFB48C", "text": "I said nothing"}],
@@ -161,6 +161,9 @@ def same(a, b):
     a, b = (subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(PICTURES, name + ".png"), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                            check=True, capture_output=True).stdout for name in (a, b))
     return a == b or len(a) == len(b) and max(abs(x - y) for x, y in zip(a, b)) <= 6
+
+
+HEAVY = ["scale", "dscale", "dither", "correct-downscaling", "linear-downscaling", "sigmoid-upscaling", "hdr-compute-peak"]
 
 
 def near(a, b, by=0.6): return abs(a - b) < by
@@ -367,9 +370,32 @@ def quiet(f, ok):
     ok("the chat can be switched off")
 
 
+def light(f, ok):
+    """Help for a slow computer. It has to go back to exactly how it was."""
+    def now(): return {name: f.get(name) for name in HEAVY}
+    before = now()
+    assert before["scale"] == "ewa_lanczossharp", before
+    f.show(state(light=True, quiet=True))
+    fast = now()
+    assert fast["scale"] == fast["dscale"] == "bilinear" and not any(fast[name] not in (False, "no", "bilinear") for name in HEAVY), fast
+    f.show(state(light=True, quiet=True, chat=[])); assert now() == fast
+    f.open(f.film); assert now() == fast, "the next film forgot it"
+    f.set("time-pos", 9); time.sleep(3.5); f.picture("5-light")
+    start = time.time()
+    f.show(state(light=True, quiet=True, chat=[], pop={"n": 1, "kind": 5, "who": "Mia"})); time.sleep(0.4); f.picture("5-light-reaction")
+    time.sleep(0.5); f.picture("5-light-reaction-later")
+    if time.time() - start < 2:    # without a graphics card a picture takes so long that the reaction is over
+        assert same("5-light-reaction", "5-light-reaction-later"), "it moves"
+    assert not same("5-light", "5-light-reaction")
+    time.sleep(2.2); f.picture("5-light-gone"); assert same("5-light", "5-light-gone")
+    f.show(state()); assert now() == before, now()
+    f.show(state(chat=[])); assert now() == before
+    ok("help for a slow computer: the picture is easier to draw, nothing moves, and all of it goes back")
+
+
 def sizes(a, tmp, film, ok):
     """Nothing is cut off and nothing covers something else, from a small window to a 4K TV."""
-    many = [{"look": i % 5, "plate": n, "away": i == 6} for i, n in enumerate(["Bartholomäus", "Mia", "Jonas", "Theo", "Lena", "Ben", "Offline", "Nora"])]
+    many = [{"look": i % 5, "wears": i % 4, "plate": n, "away": i == 6} for i, n in enumerate(["Bartholomäus", "Mia", "Jonas", "Theo", "Lena", "Ben", "Offline", "Nora"])]
     long = {**PAUSED, "title": "Bartholomäus is getting snacks", "text": "The film is stopped for everyone at 1:08:42."}
     for w, h in ((640, 360), (640, 480), (900, 640), (1920, 804), (3840, 2160)):
         f = Film(a, tmp, film, state(people=many, card=long, title="The Extremely Long Title of a Film That Nobody Can Remember Anyway, Part Two"), (w, h))
@@ -388,7 +414,7 @@ def sizes(a, tmp, film, ok):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--mpv", default="mpv")
-    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet sizes")
+    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet light sizes")
     a = p.parse_args()
     os.makedirs(PICTURES, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="sofa-film-")
@@ -419,7 +445,7 @@ if __name__ == "__main__":
                 f.close()
 
     # Each test has its own film window, so they can run side by side
-    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, sizes) if not a.only or t.__name__ in a.only]
+    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, light, sizes) if not a.only or t.__name__ in a.only]
     for t in threads:
         t.start()
         if a.only:

@@ -34,12 +34,17 @@ local function hit(S, name, x, y, w, h, r, press, more)
   return press ~= nil and S.hover == name
 end
 
-local function character(look, x, y, scale, more)
+local function character(look, wears, x, y, scale, more)
   local l = art.looks[(look or 0) + 1] or art.looks[1]
   pen.fill(art.shoulders, x, y, scale, l.shirt, more)
   pen.fill(art.head, x, y, scale, l.skin, more)
   pen.fill(l.hair, x, y, scale, l.colour, more)
   if l.cap then pen.fill(art.cap, x, y, scale, l.cap, more) end
+  local worn = l.bun and wears == art.hat and art.hat_beside_bun or art.wearables[wears or 0] or {}
+  for _, s in ipairs(worn) do
+    local colour = l[s.paint] or art.white
+    if s.line then pen.line(s.d, x, y, scale, colour, s.line, more) else pen.fill(s.d, x, y, scale, colour, more) end
+  end
 end
 
 function screen.reaction(kind, x, y, scale, more)
@@ -170,7 +175,7 @@ local function top(S, act)
       break
     end
     pen.box(x, 12, 84, 83, 16, p.away and art.grey or art.orange)
-    character(p.look, x + 16, 23, 52 / 120, { alpha = p.away and 0.35 or 1, clip = { x, 12, x + 84, 71 } })
+    character(p.look, p.wears, x + 16, 23, 52 / 120, { alpha = p.away and 0.35 or 1, clip = { x, 12, x + 84, 71 } })
     pen.box(x, 71, 84, 24, 16, p.away and art.bad or art.ink)
     pen.fill('M0 0 H84 V12 H0 Z', x, 71, 1, p.away and art.bad or art.ink)
     pen.text(pen.fit(p.plate, 14, 76, pen.BOLD), x + 42, 82, 14, art.white, 5, pen.BOLD)

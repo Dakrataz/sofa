@@ -192,7 +192,7 @@ test('what happens on top of the film', async ({ open, room }) => {
   for (const { page } of [a, b]) await press(page, 'I am ready')
   await press(a.page, 'Start for everyone')
   await expect(b.page.getByRole('button', { name: 'Show the film' })).toBeVisible()
-  await expect.poll(() => alex.film?.people).toEqual([{ look: 0, plate: 'Alex', away: false }, { look: 3, plate: 'Mia', away: false }])
+  await expect.poll(() => alex.film?.people).toEqual([{ look: 0, wears: 0, plate: 'Alex', away: false }, { look: 3, wears: 0, plate: 'Mia', away: false }])
   expect(alex.film).toMatchObject({ title: 'Harbour of Paper Birds', episode: 'Episode 4', online: true, card: null })
   expect(alex.film?.languages.names).toMatchObject({ de: 'German' })
   expect(alex.film?.languages.home.at(-1)).toBe('en')

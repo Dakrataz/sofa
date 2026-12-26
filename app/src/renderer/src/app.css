@@ -20,6 +20,36 @@
   --focus: #4f82ff;
 }
 
+/* The rooms, in the order of texts.themes.names. --wall is what the text of the header stands on */
+.theme-0 {
+  --wall: var(--orange);
+  --shadow: #c9531f;
+  --couch: var(--plum);
+  --couch-light: var(--plum-light);
+  --couch-dark: var(--plum-dark);
+}
+.theme-1 {
+  --wall: #b4cbe4;
+  --shadow: #8fa9ca;
+  --couch: #d9604c;
+  --couch-light: #ee7c66;
+  --couch-dark: #b74a39;
+}
+.theme-2 {
+  --wall: #a28adb;
+  --shadow: #7c61bd;
+  --couch: #b3203f;
+  --couch-light: #d43b58;
+  --couch-dark: #8c1730;
+}
+.theme-3 {
+  --wall: #b37847;
+  --shadow: #a56a3a;
+  --couch: #1e6b4f;
+  --couch-light: #2f8a67;
+  --couch-dark: #154e3a;
+}
+
 *,
 *::before,
 *::after {
@@ -33,7 +63,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--orange);
+  background: var(--wall, var(--orange));
   color: var(--ink);
   font: 500 16px/1.4 'M PLUS Rounded 1c', 'Nunito', system-ui, sans-serif;
   user-select: none;
@@ -100,6 +130,14 @@ h2 {
 
 button:not(:disabled):hover {
   filter: brightness(1.04);
+}
+
+/* Help for a slow computer */
+.light *,
+.light *::before,
+.light *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -117,7 +117,7 @@ end
 
 function pen.line(d, x, y, scale, colour, width, more)
   put('{\\an7\\pos(0,0)\\shad0\\bord' .. n(width * scale / 2) .. alpha(more and more.alpha) .. '\\1c' .. bgr(colour) .. '\\3c' .. bgr(colour)
-      .. '\\p1}' .. translate(d, x, y, scale, true))
+      .. clipped(more and more.clip) .. '\\p1}' .. translate(d, x, y, scale, true))
 end
 
 function pen.box(x, y, w, h, r, colour, more)

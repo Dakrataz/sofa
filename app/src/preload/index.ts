@@ -12,11 +12,16 @@ const api: SofaApi = {
   press: (button) => ipcRenderer.send(c.press, button),
   startWithout: () => ipcRenderer.send(c.startWithout),
   startOver: () => ipcRenderer.send(c.startOver),
+  react: (kind) => ipcRenderer.send(c.react, kind),
+  pickTheme: (theme) => ipcRenderer.send(c.pickTheme, theme),
+  setLight: (on) => ipcRenderer.send(c.setLight, on),
   leave: () => ipcRenderer.send(c.leave),
   retry: () => ipcRenderer.send(c.retry),
   dismiss: () => ipcRenderer.send(c.dismiss),
   copyInvite: () => ipcRenderer.invoke(c.copyInvite),
   openLogFolder: () => ipcRenderer.send(c.openLogFolder),
+  getUpdate: () => ipcRenderer.invoke(c.getUpdate),
+  openDownload: () => ipcRenderer.send(c.openDownload),
   onState(listener) {
     const onMessage = (_: IpcRendererEvent, state: AppState): void => listener(state)
     ipcRenderer.on(c.state, onMessage)

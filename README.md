@@ -15,7 +15,7 @@ send hearts right on top of the film.
 
 - **Best quality.** Everybody plays their own copy of the file. Nothing is streamed or squeezed, so 4K, HDR and
   surround sound stay as they are.
-- **Big, simple buttons.** No accounts, no settings, nothing to set up.
+- **Big, simple buttons.** No accounts, nothing to set up.
 - **Your video stays on your computer.** Only your name, the room, the chat, and the name, length and size of your
   video go through the server where you all meet.
 
@@ -52,19 +52,25 @@ The Linux version is new and has only run on a test system so far. If something 
 
 ### 1. Take a seat
 
-Type your name, choose who you are, and drop your video into the box.
+Type your name, choose who you are, and drop your video into the box. Headphones, a bow and a party hat lie next to you on the
+sofa: click to put one on. The round pictures at the top change the room.
 
-<img src="docs/pictures/start.png" width="700" alt="The start screen: name, room, five characters and a box for the video">
+<img src="docs/pictures/start.png" width="700" alt="The start screen: name, room, five characters, things to put on and a box for the video">
 
 ### 2. Invite your friends
 
 Click **Copy invite** and send it to your friends. They copy it, open Sofa and paste it into **Room**.
 
-<img src="docs/pictures/waiting-room.png" width="700" alt="The waiting room: four friends on a sofa, all of them ready">
+<img src="docs/pictures/waiting-room.png" width="700" alt="The waiting room: four friends on a sofa, all of them ready and eating popcorn">
 
 ### 3. Start
 
 When you are ready, press **I am ready**. When all of you are, press **Start for everyone**.
+
+Until then you can send hearts and laughs, and change the room for everyone. Who is ready eats popcorn, and who hasn't touched
+their computer for three minutes falls asleep.
+
+<img src="docs/pictures/room-rain.png" width="230" alt="The rainy apartment"> <img src="docs/pictures/room-cinema.png" width="230" alt="The cinema"> <img src="docs/pictures/room-cabin.png" width="230" alt="The cozy cabin">
 
 ### 4. Enjoy
 
@@ -88,10 +94,14 @@ Move the mouse and the buttons appear. Press pause and say why, so nobody has to
 | **"Different file"** in the waiting room | Your files are not the same. Send each other the exact same one. |
 | **"Nobody answers"** | The meeting place on the internet has a break. Try again in a few minutes. |
 | **"The film player is missing"** (Linux) | Install **mpv** from your software store, then press "Try again". |
+| The film stutters, or your computer gets loud | Click the gear at the top right and switch on **Help a slow computer**. Nothing moves any more, and the film is easier to play. Only you see the difference. |
 | Somebody lost connection | The film stops for everyone after about 13 seconds. Wait for them, or watch without them. |
 | Anything else | Click "Open log folder" on the problem screen and [tell us](../../issues). The log contains names, the room and chat: look before you share it. |
 
 **Good to know:** anybody who knows the name of your room can come in. "New room" makes one that nobody guesses.
+
+**New versions:** when Sofa starts, it asks GitHub whether there is a newer one and tells you. It sends nothing about you or
+your videos. Best is when all of you have the same version: who has an older one gets a small "Older Sofa" under the name.
 
 ## For developers
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { texts } from '../../shared/texts.ts'
   import type { AppState } from '../../shared/types.ts'
+  import Reactions from './Reactions.svelte'
 
   let { room, onchoose }: { room: AppState; onchoose: () => void } = $props()
 
@@ -18,6 +19,10 @@
   <div class={['count', { counting: room.phase === 'counting' }]} role="status">
     {room.phase === 'counting' ? room.count : ''}
   </div>
+
+  {#if room.phase === 'waiting'}
+    <div class="reactions"><Reactions disabled={!room.canReact} /></div>
+  {/if}
 
   <div class="bar">
     <div class="film">
@@ -105,6 +110,11 @@
     background: var(--night);
     color: var(--yellow);
     font: 400 200px/1 var(--title);
+  }
+  .reactions {
+    position: relative;
+    align-self: flex-end;
+    margin: 0 24px 18px;
   }
   .bar {
     position: relative;

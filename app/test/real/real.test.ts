@@ -120,6 +120,10 @@ test('two apps, from the start screen to a synced film and on to the next episod
       const s = screens[i % screens.length]
       await sofa.app.evaluate(({ BrowserWindow }, at) => BrowserWindow.getAllWindows().find((w) => w.isFocusable())?.setBounds({ ...at, width: 900, height: 640 }), { x: (s?.x ?? 0) + 60, y: (s?.y ?? 0) + 60 })
     }
+    // Mia's computer is slow. That must not matter for watching together
+    await press(b.page, 'Settings')
+    await b.page.getByRole('switch', { name: 'Help a slow computer' }).click()
+    await b.page.keyboard.press('Escape')
     await Promise.all([a.sit('Alex', 'friday-anime', one), b.sit('Mia', 'friday-anime', one)])
     for (const { page } of [a, b]) for (const name of ['Alex', 'Mia']) await expect(seat(page, name)).toContainText('Not ready yet')
 
@@ -143,6 +147,9 @@ test('two apps, from the start screen to a synced film and on to the next episod
     }
     expect(now['Alex']?.time).toBeGreaterThan(1.5)
     expect(Math.abs((now['Alex']?.time ?? 0) - (now['Mia']?.time ?? 99))).toBeLessThan(0.5)
+
+    const light = (sofa: Sofa): boolean[] => [["mpv.log", "Applying profile 'light'"], ['sofa.log', ', light: ended (0)']].map(([file = '', words = '']) => readFileSync(join(sofa.folder, 'logs', file), 'utf8').includes(words))
+    expect([light(a), light(b)]).toEqual([[false, false], [true, true]])
 
     // The end: everybody is back on the sofa, and nobody hears that the film is still running
     for (const { page } of [a, b]) await expect(page.getByText('That was it! What is next?')).toBeVisible()

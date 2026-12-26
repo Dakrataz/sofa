@@ -1,10 +1,13 @@
 /** Pictures of every screen in the sizes of the design, for comparing by eye, and the contrast of every text. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test, type Sofa } from './sofa.ts'
+import { expect, github, here, test, type Sofa } from './sofa.ts'
 
 const FILM = 'C:/films/Harbour of Paper Birds - 04 (2160p).mkv'
 const NAME = 'Harbour of Paper Birds - 04 (2160p).mkv'
 const OUT = 'test-results/look'
+const { version } = JSON.parse(readFileSync(join(here, '../../package.json'), 'utf8')) as { version: string }
 
 async function size(sofa: Sofa, width: number, height: number): Promise<void> {
   await sofa.app.evaluate(({ BrowserWindow }, [w, h]) => {
@@ -35,13 +38,18 @@ const hardToRead = (page: Page): Promise<string[]> =>
           break
         }
       }
-      if (night && el.closest('header') && !el.closest('.pill')) behind = [92, 46, 39] // the dark layer over orange
+      // The dark layer lies between the wall and the header
+      if (night && el.closest('header') && !el.closest('.pill')) behind = [28, 10, 25].map((dark, i) => dark * 0.72 + (behind[i] ?? 0) * 0.28)
       const [a, b] = [light(parse(getComputedStyle(el).color)), light(behind)].sort((x, y) => y - x) as [number, number]
       const ratio = (a + 0.05) / (b + 0.05)
       if (ratio < 4.5) found.push(`${walk.currentNode.textContent.trim()}: ${ratio.toFixed(2)}`)
     }
     return found
   })
+
+/** The characters never stop moving, but the light does. */
+const lightsChanged = (page: Page): Promise<unknown> =>
+  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a instanceof CSSTransition && a.finished)).then(() => undefined))
 
 async function shot(sofa: Sofa, name: string): Promise<void> {
   await sofa.page.evaluate(() => document.fonts.ready)
@@ -67,6 +75,18 @@ test('start screen', async ({ open }) => {
   await shot(sofa, '1x-small')
 })
 
+test('start screen with a new version', async ({ open }) => {
+  const web = await github({ tag_name: 'v12.10.10' })
+  const sofa = await open({ settings: { newestSofa: web.url } })
+  await expect(sofa.page.getByText('A new Sofa is here: 12.10.10')).toBeVisible()
+  await size(sofa, 1280, 800)
+  await shot(sofa, '1x-new-version')
+  await size(sofa, 800, 560)
+  await expect(sofa.page.getByRole('button', { name: 'Take a seat' })).toBeInViewport({ ratio: 1 })
+  await shot(sofa, '1x-new-version-small')
+  web.close()
+})
+
 test('waiting room', async ({ open, room }) => {
   const friends = [room.friend('Mia', NAME, true), room.friend('Jonas', NAME, true)]
   const theo = room.friend('Theo', null)
@@ -75,10 +95,15 @@ test('waiting room', async ({ open, room }) => {
   await size(sofa, 1280, 800)
   await sit('Alex', 'friday-anime', FILM)
   await expect(page.getByText('Not ready yet')).toBeVisible()
-  ;[...friends, theo].forEach((f, i) => room.signal(f, 'look', [f.name, [3, 4, 2][i], 0]))
+  ;[...friends, theo].forEach((f, i) => room.signal(f, 'look', [f.name, [3, 4, 2][i], 0, f.name, version]))
   room.play(true, 522)
   await expect(page.getByText('Episode 4, carries on from 08:42')).toBeVisible()
   await shot(sofa, '2-waiting-room')
+  room.signal(theo, 'look', ['Theo', 2, 0, 'Theo'])
+  await expect(page.getByText('Older Sofa')).toBeVisible()
+  await shot(sofa, '2x-older')
+  room.signal(theo, 'look', ['Theo', 2, 0, 'Theo', version])
+  await expect(page.getByText('Older Sofa')).toBeHidden()
   await page.getByRole('button', { name: 'I am ready' }).click()
   await expect(page.getByText('Start without Theo')).toBeVisible()
   await shot(sofa, '2x-start-without')
@@ -94,7 +119,7 @@ test('waiting room', async ({ open, room }) => {
   await shot(sofa, '2b-everyone-ready')
   await page.getByRole('button', { name: 'Start for everyone' }).click()
   await expect(page.locator('.count')).toHaveText('3')
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)).then(() => undefined))
+  await lightsChanged(page)
   await shot(sofa, '2c-countdown')
   await size(sofa, 1280, 800)
   await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
@@ -103,8 +128,55 @@ test('waiting room', async ({ open, room }) => {
   room.members.at(-1)?.send({ event: 'ended' })
   await expect(page.getByRole('button', { name: 'I am ready' })).toBeEnabled()
   await expect(page.getByText('That was it!')).toBeVisible()
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)).then(() => undefined))
+  await lightsChanged(page)
   await shot(sofa, '2x-after-the-film')
+})
+
+const ROOMS = ['Orange living room', 'Rainy apartment', 'Cinema', 'Cozy cabin']
+
+for (const [i, name] of ROOMS.entries()) {
+  test(`the room: ${name}`, async ({ open, room }) => {
+    const friends = ['Jonas', 'Mia', 'Theo'].map((friend) => room.friend(friend, NAME, friend !== 'Theo'))
+    const sofa = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0, wears: 1, theme: i } })
+    const { page, sit } = sofa
+    await size(sofa, 1280, 800)
+    await expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+    await shot(sofa, `5-${i}-start`)
+    await sit('Alex', 'friday-anime', FILM)
+    await expect(page.getByText('Not ready yet').first()).toBeVisible()
+    friends.forEach((f, k) => room.signal(f, 'look', [f.name, [4, 3, 2][k], 0, f.name, version, [0, 3, 2][k], f.name === 'Theo' ? 1 : 0, i, 0, 'x']))
+    await expect(page.getByText('Asleep')).toBeVisible()
+    await shot(sofa, `5-${i}-waiting`)
+    await size(sofa, 1920, 1000)
+    await shot(sofa, `5-${i}-big`)
+    await size(sofa, 1360, 660) // a small laptop
+    await shot(sofa, `5-${i}-laptop`)
+    await size(sofa, 800, 560)
+    await expect(page.getByRole('button', { name: 'I am ready' })).toBeInViewport({ ratio: 1 })
+    await shot(sofa, `5-${i}-small`)
+    await size(sofa, 1280, 800)
+    Object.assign(friends[2] ?? {}, { ready: true })
+    room.update()
+    await page.getByRole('button', { name: 'I am ready' }).click()
+    await page.getByRole('button', { name: 'Start for everyone' }).click()
+    await expect(page.locator('.count')).toHaveText('3')
+    await lightsChanged(page)
+    await shot(sofa, `5-${i}-countdown`)
+  })
+}
+
+test('all reactions, and a full sofa', async ({ open, room }) => {
+  const names = ['Ben', 'Jonas', 'Lena', 'Mia', 'Nora', 'Theo']
+  const friends = names.map((name, i) => room.friend(name, NAME, i > 4))
+  const sofa = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0, wears: 0, theme: 0 } })
+  await size(sofa, 1280, 800)
+  await sofa.sit('Alex', 'friday-anime', FILM)
+  await expect(sofa.page.getByText('Not ready yet').first()).toBeVisible()
+  friends.forEach((f, i) => room.signal(f, 'look', [f.name, i % 5, 0, f.name, version, i % 4, 0, 0, 0, 'x']))
+  friends.forEach((f, i) => room.signal(f, 'react', (i % 5) + 1))
+  await expect(sofa.page.locator('svg[data-pose="cry"]')).toBeVisible()
+  await sofa.page.waitForTimeout(400)
+  await shot(sofa, '6-reactions')
 })
 
 test('problem card', async ({ open, room }) => {
@@ -120,4 +192,29 @@ test('nothing moves for people who asked for that', async ({ open }) => {
   const { page } = await open()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.night') as Element).transitionDuration)).toMatch(/^0s/)
+})
+
+test('settings, and the longest name of a room', async ({ open }) => {
+  const long = 'the-very-cozy-otter-room'
+  const web = await github({ tag_name: 'v12.10.10' })
+  const sofa = await open({ settings: { newestSofa: web.url } })
+  const { page } = sofa
+  const gear = page.getByRole('button', { name: 'Settings' })
+  await expect(page.getByText('A new Sofa is here: 12.10.10')).toBeVisible()
+  await size(sofa, 1280, 800)
+  await gear.click()
+  await expect(page.getByRole('switch', { name: 'Help a slow computer' })).toBeInViewport({ ratio: 1 })
+  await shot(sofa, '7-settings')
+  await size(sofa, 800, 560)
+  await expect(page.getByRole('switch', { name: 'Help a slow computer' })).toBeInViewport({ ratio: 1 })
+  await shot(sofa, '7-settings-small')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('switch')).toBeHidden()
+  await sofa.sit('Alex', long, FILM)
+  await expect(page.getByText('Not ready yet').first()).toBeVisible()
+  for (const button of [gear, page.getByRole('button', { name: 'Copy invite' }), page.getByRole('button', { name: 'I am ready' })]) await expect(button).toBeInViewport({ ratio: 1 })
+  await shot(sofa, '7-long-room-small')
+  await size(sofa, 1280, 800)
+  await shot(sofa, '7-long-room')
+  web.close()
 })

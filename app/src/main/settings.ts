@@ -13,6 +13,10 @@ interface TestSettings {
   /** a name that every computer with internet can look up */
   knownHost?: string
   mpvArgs?: string[]
+  /** seconds without mouse and keys */
+  sleepAfter?: number
+  /** who knows the newest version */
+  newestSofa?: string
 }
 
 export const testSettings: TestSettings =
@@ -26,6 +30,11 @@ const windows = process.platform === 'win32'
 
 export const server = testSettings.server ?? 'syncplay.pl:8997'
 export const knownHost = testSettings.knownHost ?? 'example.com'
+/** Only an installed Sofa asks for a newer one. */
+export const newestSofa =
+  testSettings.newestSofa ?? (app.isPackaged ? 'https://api.github.com/repos/Dakrataz/sofa/releases/latest' : null)
+
+export const sleepAfter = testSettings.sleepAfter ?? 180
 
 export const folders = {
   logs: join(app.getPath('userData'), 'logs'),

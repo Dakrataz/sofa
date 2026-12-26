@@ -4,9 +4,13 @@
   import type { AppState, Profile, VideoResult } from '../../shared/types.ts'
   import Backdrop from './Backdrop.svelte'
   import Drawings from './Drawings.svelte'
+  import { move } from './motion.ts'
   import Problem from './Problem.svelte'
+  import Settings from './Settings.svelte'
   import Sofa, { type Seat } from './Sofa.svelte'
   import StartScreen from './StartScreen.svelte'
+  import ThemePicker from './ThemePicker.svelte'
+  import Things from './Things.svelte'
   import WaitingRoom from './WaitingRoom.svelte'
 
   let app = $state.raw<AppState>()
@@ -14,20 +18,38 @@
   let looking = $state(false)
   let unreadable = $state(false)
   let copied = $state(false)
+  let newSofa = $state<string | null>(null)
+  let headerHeight = $state(0)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
   const inRoom = $derived(app !== undefined && app.phase !== 'start' && app.phase !== 'seating')
-  const dark = $derived(app?.phase === 'counting' || app?.phase === 'film')
+  /** Nothing moves behind the film. It needs the whole computer */
+  const still = $derived(app?.phase === 'film')
+  /** for a slow computer */
+  const light = $derived(profile?.light === true)
+  const dark = $derived(still || app?.phase === 'counting')
+  /** Mine until I sit, then the one of the room */
+  const theme = $derived((inRoom ? app?.theme : profile?.theme) ?? 0)
   const seats = $derived.by((): Seat[] => {
     if (!app || !profile) return []
     if (inRoom) return app.people
     const name = profile.name.trim() || texts.start.you
-    return [{ id: 'me', name, look: profile.look, status: texts.start.thatIsYou, tone: 'plain' }]
+    const { look, wears } = profile
+    return [{ id: 'me', name, look, wears, pose: 'sit', beat: 0, status: texts.start.thatIsYou, tone: 'plain', older: false }]
   })
 
   onMount(() => {
     void window.sofa.getProfile().then((p) => (profile = p))
+    void window.sofa.getUpdate().then((version) => (newSofa = version))
     return window.sofa.onState((state) => (app = state))
+  })
+
+  $effect(() => {
+    if (!still && !light) return move()
+  })
+  // The whole page, because a hair of it can show next to the room
+  $effect(() => {
+    document.documentElement.className = `theme-${theme}${light ? ' light' : ''}`
   })
 
   async function look(work: Promise<VideoResult>): Promise<void> {
@@ -49,6 +71,16 @@
     if (file && !looking && (app?.phase === 'start' || app?.phase === 'waiting')) void look(window.sofa.useDroppedVideo(file))
   }
 
+  function pickTheme(next: number): void {
+    if (profile) profile.theme = next
+    if (inRoom) window.sofa.pickTheme(next)
+  }
+
+  function setLight(on: boolean): void {
+    if (profile) profile.light = on
+    window.sofa.setLight(on)
+  }
+
   async function copy(): Promise<void> {
     await window.sofa.copyInvite()
     copied = true
@@ -61,17 +93,22 @@
 
 <Drawings />
 {#if app && profile}
-  <div class="room">
-    <Backdrop {dark} />
-    <header class={{ dark }}>
+  <div class={['room', { dark }]}>
+    <Backdrop {theme} {dark} {still} top={headerHeight} />
+    <header class={{ dark }} bind:offsetHeight={headerHeight}>
       <div class="logo">{texts.app}</div>
-      {#if inRoom}
-        <div class="tools">
+      <ThemePicker {theme} disabled={app.phase === 'seating'} onpick={pickTheme} />
+      <div class="tools">
+        {#if inRoom}
           <button class="link" onclick={() => window.sofa.leave()}>{texts.room.leave}</button>
-          <div class="where">{texts.room.label(app.room)}</div>
+          <div class="where" title={app.room}>{texts.room.label(app.room)}</div>
           <button class="pill" onclick={copy}><span aria-live="polite">{copied ? texts.room.copied : texts.room.copy}</span></button>
-        </div>
-      {/if}
+        {:else if newSofa}
+          <div class="where" role="status">{texts.start.newSofa(newSofa)}</div>
+          <button class="pill" onclick={() => window.sofa.openDownload()}>{texts.start.getIt}</button>
+        {/if}
+        <Settings {light} onlight={setLight} />
+      </div>
     </header>
 
     <main>
@@ -95,7 +132,9 @@
       </div>
     </main>
 
-    <Sofa {seats} />
+    <Sofa {seats}>
+      {#if !inRoom}<Things look={profile.look} bind:wears={profile.wears} disabled={app.phase === 'seating'} />{/if}
+    </Sofa>
   </div>
 {/if}
 
@@ -106,30 +145,38 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--orange);
+    background: var(--wall);
   }
   header {
     position: relative;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px 20px;
+    gap: 20px;
     padding: 18px 28px 14px;
   }
   header.dark {
     color: #fff;
   }
   .logo {
+    margin-right: 14px;
     font: 400 28px/1 var(--title);
   }
   .tools {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 12px;
+    white-space: nowrap;
   }
+  .tools button {
+    flex: none;
+  }
+  /* A long name gets cut off in a small window. The buttons don't */
   .where {
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: 700;
     user-select: text;
   }
@@ -149,7 +196,7 @@
     padding: 14px;
     border-radius: 26px;
     background: var(--frame);
-    box-shadow: 0 14px 0 #c9531f;
+    box-shadow: 0 14px 0 var(--shadow);
   }
   .tv.wide {
     align-self: stretch;

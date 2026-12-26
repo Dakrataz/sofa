@@ -14,6 +14,9 @@ export const texts = {
     newRoom: 'New room',
     look: 'Who are you on the sofa?',
     looks: ['Long pink hair', 'Short brown hair', 'Curly blond hair', 'Blue hair in a bun', 'Red cap'],
+    wear: 'Put something on',
+    /** the first one is "nothing" */
+    wears: ['', 'Headphones', 'Bow', 'Party hat'],
     drop: 'Drop your video here',
     choose: 'or click to choose it. MKV and MP4 both work.',
     looking: 'Looking at your video',
@@ -23,6 +26,8 @@ export const texts = {
     going: 'One moment',
     thatIsYou: 'That is you',
     you: 'You',
+    newSofa: (version: string) => `A new Sofa is here: ${version}`,
+    getIt: 'Get it',
     hint: {
       stays: 'The video stays on your computer.',
       sameFile: 'Your friends need the same file on their computer.',
@@ -31,6 +36,20 @@ export const texts = {
       unreadable: 'This video does not open. Try another one.',
     },
   },
+
+  themes: {
+    label: 'Where are we?',
+    names: ['Orange living room', 'Rainy apartment', 'Cinema', 'Cozy cabin'],
+  },
+
+  settings: {
+    label: 'Settings',
+    light: 'Help a slow computer',
+    lightHint: 'Nothing moves any more, and the film is easier to play. Only for you.',
+  },
+
+  /** in the order of the reactions */
+  reactions: { label: 'React', names: ['Heart', 'Laughing', 'Surprised', 'Crying', 'Popcorn'] },
 
   room: {
     label: (room: string) => `Room: ${room}`,
@@ -57,11 +76,14 @@ export const texts = {
     looking: 'Looking for the file',
     notReady: 'Not ready yet',
     ready: 'Ready',
+    joined: 'Just joined',
+    asleep: 'Asleep',
     watching: 'Watching',
     different: 'Different file',
     hasEpisode: (episode: number) => `Has episode ${episode}`,
     longer: (time: string) => `Different file, ${time} longer`,
     shorter: (time: string) => `Different file, ${time} shorter`,
+    older: 'Older Sofa',
   },
 
   note: {

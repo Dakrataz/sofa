@@ -1,29 +1,44 @@
 <script lang="ts">
-  import type { Tone } from '../../shared/types.ts'
+  import type { Snippet } from 'svelte'
+  import { texts } from '../../shared/texts.ts'
+  import type { Pose, Tone } from '../../shared/types.ts'
   import Character from './Character.svelte'
 
   export interface Seat {
     id: string
     name: string
     look: number
+    wears: number
+    pose: Pose
+    beat: number
     status: string
     tone: Tone
+    older: boolean
   }
-  let { seats }: { seats: Seat[] } = $props()
+  interface Props {
+    seats: Seat[]
+    /** what lies on the sofa next to the people */
+    children?: Snippet
+  }
+  let { seats, children }: Props = $props()
 </script>
 
 <div class="sofa">
   <ul>
-    {#each seats as seat (seat.id)}
+    {#each seats as seat, i (seat.id)}
       <li>
         <div class="tag">
           <div class="name">{seat.name}</div>
           <div class="status {seat.tone}">{seat.status}</div>
+          {#if seat.older}<div class="status plain">{texts.status.older}</div>{/if}
         </div>
-        <Character look={seat.look} width={112} height={138} shine />
+        {#key seat.beat}
+          <Character look={seat.look} wears={seat.wears} pose={seat.pose} late={i * 0.9} width={112} height={138} shine />
+        {/key}
       </li>
     {/each}
   </ul>
+  {@render children?.()}
   <div class="couch" aria-hidden="true">
     <div class="arm left"></div>
     <div class="back"><i></i><i></i><i></i></div>
@@ -44,7 +59,7 @@
     align-items: flex-end;
     gap: 6px;
     margin: 0 0 -36px;
-    padding: 0 40px;
+    padding: 0 64px;
     list-style: none;
   }
   li {
@@ -54,7 +69,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 12px;
   }
   .tag {
     max-width: 100%;
@@ -92,7 +107,7 @@
     flex: none;
     width: 54px;
     height: 92px;
-    background: var(--plum-light);
+    background: var(--couch-light);
   }
   .left {
     border-radius: 26px 10px 0 0;
@@ -107,12 +122,12 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     border-radius: 30px 30px 0 0;
-    background: var(--plum);
+    background: var(--couch);
     overflow: hidden;
   }
   .back i {
-    border-top: 10px solid var(--plum-light);
-    border-right: 4px solid var(--plum-dark);
+    border-top: 10px solid var(--couch-light);
+    border-right: 4px solid var(--couch-dark);
   }
   .back i:last-child {
     border-right: 0;

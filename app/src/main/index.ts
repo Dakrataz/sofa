@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, screen, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { channels as c } from '../shared/channels.ts'
 import { homeLanguages, languageNames } from '../shared/languages.ts'
 import { invite } from '../shared/rooms.ts'
@@ -14,7 +14,8 @@ import { lastLanguages, placeOf, saveLanguages, savePlace } from './memory.ts'
 import { readVideo } from './probe.ts'
 import { freshRoom, loadProfile, saveProfile, tidyProfile } from './profile.ts'
 import { Runner } from './runner.ts'
-import { folders } from './settings.ts'
+import { folders, sleepAfter } from './settings.ts'
+import { newerSofa, openDownload } from './update.ts'
 import { stopWarmUp, warmUp } from './warmup.ts'
 
 const BUTTONS: readonly MainButton[] = ['ready', 'undo', 'start', 'join', 'show']
@@ -27,6 +28,7 @@ const me = {
   profile: loadProfile(),
   languages: lastLanguages(),
   session: randomInt(36 ** 5).toString(36),
+  version: app.getVersion(),
   setup: () => ({
     home: homeLanguages(app.getPreferredSystemLanguages()),
     names: languageNames(),
@@ -56,7 +58,17 @@ const runner = new Runner(me, {
   problem: (code) => log('problem', code),
   rememberPlace: ({ fileName, duration, place }) => savePlace(fileName, duration, place),
   rememberLanguages: saveLanguages,
+  rememberProfile: saveProfile,
+  idle: () => powerMonitor.getSystemIdleTime(),
+  sleepAfter,
 })
+
+/** the chosen video */
+let picked: string | null = null
+
+function prepareFilm(): void {
+  if (win && picked) warmUp(picked, screen.getDisplayMatching(win.getBounds()), runner.light)
+}
 
 async function useVideo(path: string): Promise<VideoResult> {
   const mine = await readVideo(path)
@@ -64,7 +76,8 @@ async function useVideo(path: string): Promise<VideoResult> {
   if (mine === 'unreadable') runner.handle({ type: 'badVideo' })
   if (typeof mine === 'string') return { ok: false, reason: mine }
   runner.handle({ type: 'video', mine: { ...mine, place: placeOf(mine.fileName, mine.duration) } })
-  if (win) warmUp(path, screen.getDisplayMatching(win.getBounds()))
+  picked = path
+  prepareFilm()
   return { ok: true, video: mine.video }
 }
 
@@ -114,10 +127,19 @@ function listen(): void {
   })
   hear(c.startWithout, () => runner.handle({ type: 'startWithout' }))
   hear(c.startOver, () => runner.handle({ type: 'startOver' }))
+  hear(c.react, (kind) => typeof kind === 'number' && runner.handle({ type: 'react', kind }))
+  hear(c.pickTheme, (theme) => typeof theme === 'number' && runner.handle({ type: 'theme', theme }))
+  hear(c.setLight, (on) => {
+    if (typeof on !== 'boolean') return
+    runner.handle({ type: 'light', on })
+    if (runner.view.phase !== 'film') prepareFilm()
+  })
   hear(c.leave, () => runner.handle({ type: 'leave' }))
   hear(c.retry, () => runner.handle({ type: 'retry' }))
   hear(c.dismiss, () => runner.handle({ type: 'dismiss' }))
   hear(c.openLogFolder, () => void shell.openPath(folders.logs))
+  answer(c.getUpdate, newerSofa)
+  hear(c.openDownload, openDownload)
 }
 
 /** the height of a title bar, roughly */

@@ -74,11 +74,21 @@ for that spot, they only follow, until the room is somewhere their film reaches.
 A signal travels as a chat message, so `kind` and `data` together must stay under about 130 characters.
 A friend with plain Syncplay would see it as odd text.
 
-Signals the app uses: `look` with `[name, character, watching, session]` (sent on joining, when somebody new appears, and when
-the film opens or closes; it can arrive a second before its sender is in `users`; `session` stays the same when somebody
-comes back under a new name), `count` (start of the countdown),
-`ended` (the film is over, back to the sofa), `react` with 1 to 5, `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`
-(why somebody paused; it can arrive before the pause).
+Signals the app uses:
+
+- `look` with `[name, character, watching, session, version, wears, asleep, theme, turn, by]`. Sent on joining, when somebody
+  new appears, and when one of the values changes. It can arrive a second before its sender is in `users`.
+  - `session` stays the same when somebody comes back under a new name.
+  - `wears` is 0 for nothing, 1 headphones, 2 bow, 3 party hat.
+  - `theme` is the room everybody sits in: 0 orange, 1 rain, 2 cinema, 3 cabin. `turn` goes up by one with every change, and
+    `by` is the session that changed it. The highest `turn` counts, and after a tie the larger `by`. Who comes into a room
+    starts with `turn` 0, so the room stays as it is.
+  - Version 0.1.0 sends and reads only the first four. New values go to the end.
+- `count`: start of the countdown.
+- `ended`: the film is over, back to the sofa.
+- `react` with 1 to 5: heart, laughing, surprised, crying, popcorn. On top of the film and in the waiting room. Version 0.1.0
+  shows it only on top of the film.
+- `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`: why somebody paused. It can arrive before the pause.
 
 ## Between the app and the film window
 

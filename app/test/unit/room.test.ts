@@ -5,7 +5,7 @@ import { emptyRoom, step, view, type Effect, type Input, type MyVideo, type Room
 
 const FILE = 'Harbour of Paper Birds - 04.mkv'
 const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, duration: 1420, place: null, video: { title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' } })
-const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0 }
+const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false }
 
 let s: RoomState
 let effects: Effect[]
@@ -50,7 +50,7 @@ describe('taking a seat', () => {
     expect(view(s).phase).toBe('seating')
     bridge({ event: 'connection', online: true })
     expect(view(s).phase).toBe('waiting')
-    expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, ''] })
+    expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, '', '', 0, 0, 0, 0, ''] })
     expect(status('Alex')).toBe('Looking for the file')
   })
   it('asks what is wrong when nobody answers', () => {
@@ -103,7 +103,7 @@ describe('friends', () => {
   })
   it('introduces itself to newcomers, but not on every message', () => {
     expect(sent(bridge({ event: 'users', users: [user('Alex'), user('Mia')] }))).toEqual([
-      { cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, ''] },
+      { cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, '', '', 0, 0, 0, 0, ''] },
     ])
     expect(bridge({ event: 'users', users: [user('Alex'), user('Mia', { ready: true })] })).toEqual([])
   })
@@ -130,6 +130,27 @@ describe('friends', () => {
     expect(view(s).people[1]).toMatchObject({ name: 'A very long na', look: 0, status: 'Not ready yet' })
     signal('Mia', 'something new', {})
     expect(bridge({ event: 'from the future' } as unknown as BridgeEvent)).toEqual([])
+  })
+  it('shows who has an older Sofa, the same for everybody', () => {
+    const older = (): string[] => view(s).people.flatMap((p) => (p.older ? [p.name] : []))
+    sit(user('Mia'), user('Theo'), user('Guest'))
+    s = { ...s, version: '0.2.0' }
+    expect(older()).toEqual([]) // nobody has told us yet
+    signal('Mia', 'look', ['Mia', 3, 0, 'm', '0.2.0'])
+    signal('Theo', 'look', ['Theo', 2, 0, 't']) // 0.1.0 does not say its version
+    expect(older()).toEqual(['Theo'])
+    signal('Mia', 'look', ['Mia', 3, 0, 'm', '0.10.0'])
+    expect(older()).toEqual(['Alex', 'Theo'])
+    expect(view(s).people.find((p) => p.name === 'Theo')?.status).toBe('Not ready yet') // it stops nobody
+    signal('Mia', 'look', ['Mia', 3, 0, 'm', 'nonsense'])
+    expect(older()).toEqual(['Mia', 'Theo'])
+    on({ type: 'leave' })
+    expect(s.version).toBe('0.2.0')
+  })
+  it('tells the others its version', () => {
+    s = { ...s, version: '0.2.0' }
+    bridge({ event: 'users', users: [user('Alex'), user('Mia')] })
+    expect(sent()).toEqual([{ cmd: 'signal', kind: 'look', data: ['Alex', 0, 0, '', '0.2.0', 0, 0, 0, 0, ''] }])
   })
   it('says who left and who lost connection', () => {
     sit(user('Mia_'))
@@ -189,7 +210,7 @@ describe('ready and start', () => {
       expect(view(s).phase).toBe('film')
       expect(did('showFilm')).toBe(true)
       expect(sent().some((c) => c.cmd === 'play')).toBe(starter === 'Alex')
-      expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 1, ''] })
+      expect(sent()).toContainEqual({ cmd: 'signal', kind: 'look', data: ['Alex', 0, 1, '', '', 0, 0, 0, 0, ''] })
     }
   })
   it('leaves people alone who are not ready', () => {
@@ -480,14 +501,14 @@ describe('somebody loses the connection', () => {
     expect(sent(press('card', 'without'))).toEqual([{ cmd: 'play' }])
     play()
     expect(film().card).toBeNull()
-    expect(film().people.at(-1)).toEqual({ look: 2, plate: 'Offline', away: true })
+    expect(film().people.at(-1)).toEqual({ look: 2, wears: 0, plate: 'Offline', away: true })
     pause('Mia')
     expect(film().card?.title).toBe('Mia paused for everyone')
     play()
     bridge({ event: 'users', users: [...s.users, user('Theo')] })
     signal('Theo', 'look', ['Theo', 2, 1, 'sTheo'])
     expect(film().card).toBeNull()
-    expect(film().people.at(-1)).toEqual({ look: 2, plate: 'Theo', away: false })
+    expect(film().people.at(-1)).toEqual({ look: 2, wears: 0, plate: 'Theo', away: false })
   })
   it('puts several people on one card', () => {
     watch('Mia', 'Theo')
