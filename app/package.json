@@ -2,7 +2,7 @@
   "name": "sofa",
   "productName": "Sofa",
   "desktopName": "sofa.desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Watch anime and series together, each from your own copy",
   "license": "MIT",
   "private": true,
