@@ -20,7 +20,8 @@ export function desktopFile(program: string): string {
   const value = (text: string): string => text.replaceAll('\\', '\\\\')
   const quoted = `"${program.replace(/["`$\\]/g, '\\$&')}"`
   // The xdg-open of small desktops such as i3 does not understand quotes, so only use them when there is no other way
-  const command = (/^[\w./+@:,=-]+$/.test(program) ? program : quoted).replaceAll('%', '%%')
+  // And others look for a program called "100%%" before they read that as "100%". They do find "env", which starts the rest
+  const command = /^[\w./+@:,=-]+$/.test(program) ? program : program.includes('%') ? `env ${quoted.replaceAll('%', '%%')}` : quoted
   return [
     '[Desktop Entry]',
     'Type=Application',

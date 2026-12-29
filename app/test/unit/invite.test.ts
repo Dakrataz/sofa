@@ -34,9 +34,10 @@ describe('the link', () => {
 
 it('Linux gets a program with any name right', () => {
   const lines = desktopFile('/home/mia/My "Films"/100% $HOME `x` a\\b/Sofa.AppImage').split('\n')
-  expect(lines).toContain('Exec="/home/mia/My \\\\"Films\\\\"/100%% \\\\$HOME \\\\`x\\\\` a\\\\\\\\b/Sofa.AppImage" %u')
+  expect(lines).toContain('Exec=env "/home/mia/My \\\\"Films\\\\"/100%% \\\\$HOME \\\\`x\\\\` a\\\\\\\\b/Sofa.AppImage" %u')
   expect(lines).toContain('TryExec=/home/mia/My "Films"/100% $HOME `x` a\\\\b/Sofa.AppImage')
   expect(lines).toContain('MimeType=x-scheme-handler/sofa;')
+  expect(desktopFile('/home/mia/My films/Sofa.AppImage')).toContain('\nExec="/home/mia/My films/Sofa.AppImage" %u\n')
   expect(desktopFile('/home/mia/Downloads/Sofa.AppImage')).toContain('\nExec=/home/mia/Downloads/Sofa.AppImage %u\n')
 })
 
