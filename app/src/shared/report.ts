@@ -24,8 +24,8 @@ const known = (list: readonly string[], value: unknown): string | null => list.f
 
 const PROBLEMS = ['no_internet', 'server_unreachable', 'player_missing', 'player_failed', 'file_unreadable']
 const ACTIONS = ['react', 'back', 'card', 'chat', 'language', 'finish']
-const BUTTONS = ['carry_on', 'wait', 'without', ...REASONS]
-const SIGNALS = ['look', 'count', 'ended', 'react', 'reason']
+const BUTTONS = ['carry_on', 'wait', 'without', 'break5', 'break10', 'less', 'more', 'back', ...REASONS]
+const SIGNALS = ['look', 'count', 'ended', 'react', 'reason', 'place', 'break', 'poke']
 const TROUBLE = /\b(ENOENT|ENOSPC|EACCES|EPERM|EBUSY|EPIPE|EROFS|ETIMEDOUT|ECONNREFUSED|ENOTFOUND)\b/
 
 /** What Syncplay says, in our words */
@@ -95,6 +95,7 @@ function tellEvent(e: Record<string, unknown>, who: Who): string | null {
 function tellApp(text: string): string | null {
   const start = /^Sofa (\S+) starts on (win32|linux|darwin)$/.exec(text)
   if (start) return `--- Sofa ${tidyVersion(start[1])} starts on ${start[2]} ---`
+  if (text === 'an invite was clicked') return text
   if (text.startsWith('starting the bridge: ')) return 'starting the bridge'
   const end = /^the bridge ended \((\d+|SIG[A-Z]+)\)$/.exec(text)
   if (end) return `the bridge ended (${end[1]})`
@@ -115,6 +116,7 @@ function tellProblem(text: string): string {
   if (code) return `PROBLEM ${code}`
   if (text.startsWith('mpv could not read ')) return `PROBLEM mpv could not read a video${trouble(text)}`
   if (text.startsWith('could not save ')) return `PROBLEM could not save${trouble(text)}`
+  if (text.startsWith('could not register the links')) return `PROBLEM could not register the links${trouble(text)}`
   const kind = known(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'], /^(\w+)/.exec(text)?.[1]) ?? 'unknown'
   return `PROBLEM ${kind}${trouble(text)}`
 }

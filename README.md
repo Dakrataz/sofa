@@ -60,7 +60,11 @@ sofa: click to put one on. The round pictures at the top change the room.
 
 ### 2. Invite your friends
 
-Click **Copy invite** and send it to your friends. They copy it, open Sofa and paste it into **Room**.
+Click **Copy invite** and send it to your friends. They click on the link, then on **Open Sofa**, and the room is already filled in.
+Who doesn't have Sofa yet finds the download on the same page.
+
+The link never puts anybody into a room by itself: everybody still picks a video and takes a seat. It also works by hand: open
+Sofa and paste the whole message into **Room**.
 
 <img src="docs/pictures/waiting-room.png" width="700" alt="The waiting room: four friends on a sofa, all of them ready and eating popcorn">
 
@@ -69,7 +73,7 @@ Click **Copy invite** and send it to your friends. They copy it, open Sofa and p
 When you are ready, press **I am ready**. When all of you are, press **Start for everyone**.
 
 Until then you can send hearts and laughs, and change the room for everyone. Who is ready eats popcorn, and who hasn't touched
-their computer for three minutes falls asleep.
+their computer for three minutes falls asleep. Click on a friend to **poke** them: they wobble, and their Sofa blinks in the taskbar.
 
 <img src="docs/pictures/room-rain.png" width="230" alt="The rainy apartment"> <img src="docs/pictures/room-cinema.png" width="230" alt="The cinema"> <img src="docs/pictures/room-cabin.png" width="230" alt="The cozy cabin">
 
@@ -78,6 +82,11 @@ their computer for three minutes falls asleep.
 Move the mouse and the buttons appear. Press pause and say why, so nobody has to wonder.
 
 <img src="docs/pictures/pause.png" width="700" alt="A card on the film: Alex is getting snacks. Carry on together">
+
+<img src="docs/pictures/break.png" width="700" alt="The same card with a countdown: 3 minutes and 25 seconds left, a minus and a plus next to it">
+
+Need longer? **5 minute break** and **10 minute break** show everybody a countdown. Everybody can make it a minute longer or
+shorter. The film never starts by itself: it waits until somebody presses **Carry on together**.
 
 **Skip the opening** jumps over the opening or the ending, for everyone. The button is only there when your file has chapters
 that say where they are. And **Wait, what happened?** on the pause card takes everyone back 15 seconds.
@@ -94,7 +103,9 @@ that say where they are. And **Wait, what happened?** on the pause card takes ev
 ### 5. One more?
 
 After an episode, Sofa looks for the next one in your folder and asks everybody: **One more**, **Short break** or **Enough for
-today**? One person who has had enough is enough, and nobody sees who that was.
+today**? One person who has had enough is enough, and nobody sees who that was. A short break takes five minutes, or as long as you like.
+
+You can also just stop. Next time, Sofa carries on where you were, also when all of you come back at the same moment.
 
 <img src="docs/pictures/one-more.png" width="700" alt="The waiting room after an episode asks: One more? Episode 5 is ready. Theo doesn't have it yet.">
 
@@ -106,6 +117,7 @@ today**? One person who has had enough is enough, and nobody sees who that was.
 | **"Nobody answers"** | The meeting place on the internet has a break. Try again in a few minutes. |
 | **"The film player is missing"** (Linux) | Install **mpv** from your software store, then press "Try again". |
 | The film stutters, or your computer gets loud | Click the gear at the top right and switch on **Help a slow computer**. Nothing moves any more, and the film is easier to play. Only you see the difference. |
+| The invite doesn't open Sofa | Open Sofa once by yourself, then click on the invite again. On Linux with **Sofa.AppImage** this is always needed after you moved the file. Or paste the message into **Room**. |
 | Somebody lost connection | The film stops for everyone after about 13 seconds. Wait for them, or watch without them. |
 | Anything else | Click the gear, then **Save a report**, and [send it to us](../../issues). It lies in your downloads and contains no names, no room, no chat and no titles. |
 
@@ -113,6 +125,9 @@ today**? One person who has had enough is enough, and nobody sees who that was.
 
 **Is "One more?" really secret?** Sofa never shows and never saves who picked what. But when there are only two of you, it is easy
 to guess. And the answers go through the server where you all meet, like the chat.
+
+**What does the invite page know?** The page lies on GitHub, so GitHub sees that somebody opened it. The name of the room is in the
+part of the link that browsers keep to themselves.
 
 **New versions:** when Sofa starts, it asks GitHub whether there is a newer one and tells you. It sends nothing about you or
 your videos. Best is when all of you have the same version: who has an older one gets a small "Older Sofa" under the name.
@@ -163,8 +178,9 @@ npm run test:installed # two packed apps in one room. Windows only
 
 [bridge/PROTOCOL.md](bridge/PROTOCOL.md) explains how the app talks to the bridge.
 
-**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.3.0`. GitHub builds the
-files for Windows and Linux and prepares a draft under "Releases". Look at it and press "Publish release".
+**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.4.0`. GitHub builds the
+files for Windows and Linux, installs and opens them once, and prepares a draft under "Releases". Look at it and press "Publish
+release". The folder [docs](docs) is the page behind the invites, on GitHub Pages.
 
 ## Licence
 

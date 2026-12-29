@@ -148,6 +148,36 @@ test('nothing moves for people who asked for that, but everybody can still see w
   await page.screenshot({ path: 'test-results/look/6x-no-movement.png' })
 })
 
+test('one click pokes a friend, and their Sofa blinks when they do something else', async ({ open, room }) => {
+  const [a, b] = await Promise.all([open(), open()])
+  await a.sit('Alex', 'friday-anime', FILM)
+  await b.sit('Mia', 'friday-anime', FILM)
+  const theo = room.friend('Theo', NAME)
+  room.signal(theo, 'look', ['Theo', 2, 0, 't', '0.3.0', 0, 0, 0, 0, 't'])
+  await expect(pose(a.page, 'Mia')).toHaveAttribute('data-pose', 'sit', { timeout: 9_000 })
+  await expect(button(a.page, 'Poke Mia')).toBeVisible()
+  for (const name of ['Alex', 'Theo']) await expect(button(a.page, `Poke ${name}`)).toHaveCount(0) // myself, and an older Sofa
+  await b.app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.isFocusable())
+    if (!win) return
+    win.isFocused = () => false
+    win.flashFrame = (on) => ((globalThis as { blinks?: boolean[] }).blinks ??= []).push(on)
+  })
+  const label = seat(a.page, 'Mia').getByText('Poke', { exact: true })
+  await expect(label).toHaveCSS('opacity', '0')
+  await button(a.page, 'Poke Mia').focus()
+  for (const key of ['Shift+Tab', 'Tab']) await a.page.keyboard.press(key) // only then it counts as the keyboard
+  await expect(label).toHaveCSS('opacity', '1')
+  await a.page.keyboard.press('Enter')
+  for (const { page } of [a, b]) await expect(pose(page, 'Mia')).toHaveAttribute('data-pose', 'poke')
+  await expect(b.page.getByText('Alex pokes you!')).toBeVisible()
+  await expect(a.page.getByText('Alex pokes Mia.')).toBeVisible()
+  await a.page.screenshot({ path: 'test-results/look/6x-poke.png' })
+  expect(await b.app.evaluate(() => (globalThis as { blinks?: boolean[] }).blinks)).toEqual([true])
+  await expect(button(a.page, 'Poke Mia')).toBeFocused() // the new drawing does not take the keyboard away
+  for (const { page } of [a, b]) await expect(pose(page, 'Mia')).toHaveAttribute('data-pose', 'sit', { timeout: 9_000 })
+})
+
 test('hammering on a reaction sends it only once', async ({ open, room }) => {
   const { page, sit } = await open()
   await sit('Alex', 'friday-anime', FILM)

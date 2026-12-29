@@ -18,6 +18,7 @@ const EVENING = [
   at('app', `starting the bridge: C:/Users/jsmith/bridge.exe --name Wilhelmina --room paper-crane-12 --password hunter2 ${film}`),
   at('app', 'warm-up for 3840x2160: ended (0)'),
   at('app', `warm-up for 3840x2160, light: could not start C:/Users/jsmith/mpv.exe`),
+  at('app', 'an invite was clicked'),
   at('app', 'Wilhelmina has a secret plan'),
   event({ event: 'started', file: film }),
   event({ event: 'log', level: 'info', text: 'Attempting to connect to syncplay.pl:8997 (192.168.7.13)' }),
@@ -32,12 +33,16 @@ const EVENING = [
   event({ event: 'signal', from: 'Bartholomew', me: false, kind: 'Zoë', data: 'pizza' }),
   event({ event: 'signal', from: 'Bartholomew', me: false, kind: 'reason', data: 'snacks' }),
   event({ event: 'signal', from: 'Bartholomew', me: false, kind: 'reason', data: 'pizza' }),
+  event({ event: 'signal', from: 'Bartholomew', me: false, kind: 'poke', data: 'Zoë' }),
+  event({ event: 'signal', from: 'Zoë', me: false, kind: 'place', data: 8997 }),
+  event({ event: 'signal', from: 'Wilhelmina', me: true, kind: 'break', data: ['start', 8997] }),
   event({ event: 'pause', paused: true, by: 'Bartholomew', me: false, position: 522 }),
   event({ event: 'pause', paused: false, by: 'Wilhelmina', me: true, position: 522 }),
   event({ event: 'jump', by: 'Bartholomew_', me: false, position: 100 }),
   event({ event: 'chat', from: 'Zoë', me: false, text: 'pizza? secret plan' }),
   event({ event: 'film', action: 'chat', data: 'secret plan' }),
   event({ event: 'film', action: 'card', data: 'snacks' }),
+  event({ event: 'film', action: 'card', data: 'break5' }),
   event({ event: 'film', action: 'card', data: 'pizza' }),
   event({ event: 'film', action: 'Wilhelmina', data: 1 }),
   event({ event: 'user_gone', name: 'Zoë', reason: 'lost' }),
@@ -55,6 +60,7 @@ const EVENING = [
   '    at C:/Users/jsmith/Lighthouse.js:7:1',
   at('problem', `mpv could not read ${film}: Error: ENOENT, open '${film}'`),
   at('problem', 'could not save settings.json: Error: EPERM, C:/Users/jsmith'),
+  at('problem', "could not register the links: Error: EACCES: permission denied, open '/home/jsmith/.local/share/applications/sofa-appimage.desktop'"),
   at('app', 'the bridge ended (1)'),
   at('app', 'the bridge ended (spawn C:/Users/jsmith/bridge.exe ENOENT)'),
 ].join('\r\n')
@@ -88,13 +94,13 @@ it('still tells what helps', () => {
   ]) expect(text.split('\n'), line).toContain(line)
   const story = text.split('\n').filter((l) => l.startsWith('2026-') || l.startsWith('  in ')).map((l) => l.replace('2026-12-26 19:30:15 ', ''))
   expect(story).toEqual([
-    '--- Sofa 0.3.0 starts on win32 ---', 'starting the bridge', 'warm-up for 3840x2160: 0', 'warm-up for 3840x2160, light: failed',
+    '--- Sofa 0.3.0 starts on win32 ---', 'starting the bridge', 'warm-up for 3840x2160: 0', 'warm-up for 3840x2160, light: failed', 'an invite was clicked',
     'bridge started', 'connecting', 'connected', 'went back, because a friend was behind', 'online', 'the film is loaded',
     'friend 1: look (Sofa 0.2.0, is watching)', 'friend 2: look (is asleep)', 'friend 1: reason (snacks)', 'friend 1: reason',
-    'stopped at 08:42, by friend 1', 'goes on at 08:42, by me', 'jumped to 01:40, by friend 1', 'friend 2 wrote something',
-    'pressed on the film: chat', 'pressed on the film: card snacks', 'pressed on the film: card', 'friend 2 lost the connection',
+    'friend 1: poke', 'friend 2: place', 'me: break', 'stopped at 08:42, by friend 1', 'goes on at 08:42, by me', 'jumped to 01:40, by friend 1', 'friend 2 wrote something',
+    'pressed on the film: chat', 'pressed on the film: card snacks', 'pressed on the film: card break5', 'pressed on the film: card', 'friend 2 lost the connection',
     'PROBLEM server_unreachable', 'PROBLEM unknown', '2026-12-26 19:30:15   in sofa_bridge.py, line 470', 'PROBLEM TypeError', '  in index.js, line 120:15',
-    'PROBLEM mpv could not read a video (ENOENT)', 'PROBLEM could not save (EPERM)', 'the bridge ended (1)', 'the bridge did not start (ENOENT)',
+    'PROBLEM mpv could not read a video (ENOENT)', 'PROBLEM could not save (EPERM)', 'PROBLEM could not register the links (EACCES)', 'the bridge ended (1)', 'the bridge did not start (ENOENT)',
   ].map((l) => l.replace('2026-12-26 19:30:15 ', '')))
   expect(text).toContain('Left out because it could be private: 12 lines')
 })

@@ -45,7 +45,7 @@ export type ProblemCode =
 export type Tone = 'good' | 'busy' | 'plain'
 
 /** What somebody does on the sofa. The last five belong to the reactions, in their order. */
-export const POSES = ['sit', 'eat', 'sleep', 'wave', 'heart', 'laugh', 'wow', 'cry', 'corn'] as const
+export const POSES = ['sit', 'eat', 'sleep', 'wave', 'poke', 'heart', 'laugh', 'wow', 'cry', 'corn'] as const
 export type Pose = (typeof POSES)[number]
 
 export interface Person {
@@ -62,6 +62,18 @@ export interface Person {
   tone: Tone
   /** somebody else in the room has a newer Sofa */
   older: boolean
+  /** a click makes them wobble */
+  canPoke: boolean
+}
+
+/** A break with a countdown, the same for everybody. */
+export interface Rest {
+  title: string
+  /** "04:59" */
+  time: string
+  /** a minute can be taken away, or added */
+  less: boolean
+  more: boolean
 }
 
 /** The answers after an episode, from "I want to go on" to "I want to stop". The last one that somebody picks counts. */
@@ -99,6 +111,10 @@ export interface AppState {
   button: { action: MainButton; label: string; enabled: boolean }
   /** "One more?", or null */
   more: More | null
+  /** the countdown of a break, or null */
+  rest: Rest | null
+  /** Somebody clicked on the invite to this room. On the start screen it goes into the field, anywhere else Sofa asks first. */
+  invited: string | null
   /** "Start without Theo", or null while nobody is missing */
   startWithout: string | null
   count: number
@@ -134,6 +150,10 @@ export interface FilmCard {
   /** becomes a small label after a while, so that people can look at the picture */
   shrinks: boolean
   choices: { id: string; label: string; on: boolean }[]
+  /** how long a break could take */
+  breaks: { id: string; label: string }[]
+  /** a break that everybody sees */
+  rest: Omit<Rest, 'title'> | null
   buttons: { id: string; label: string; main: boolean; off?: boolean }[]
 }
 
@@ -185,6 +205,12 @@ export interface SofaApi {
   setLanguage(language: Language): void
   /** one more, a break, or enough. Can be changed until everybody has answered */
   wish(wish: Wish): void
+  /** a friend on the sofa wobbles */
+  poke(id: string): void
+  /** a minute more for the break, or one less */
+  stretchBreak(longer: boolean): void
+  /** On the start screen: the room is in the field now. In a room: go to the other one, or stay */
+  answerInvite(go: boolean): void
   /** the next episode is in another folder */
   findNext(): Promise<void>
   leave(): void

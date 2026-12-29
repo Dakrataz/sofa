@@ -43,7 +43,8 @@ function tracks.options(kind, list, app)
     if t.selected then off = false end
     options[i] = { id = t.id, label = label, on = t.selected, lang = tracks.short(t.lang), title = title }
   end
-  if kind == 'sub' or #options == 0 then options[#options + 1] = { id = 'no', label = words.off, on = off, off = true } end
+  -- First, so that nobody has to look for it behind twenty languages
+  if kind == 'sub' or #options == 0 then table.insert(options, 1, { id = 'no', label = words.off, on = off, off = true }) end
   return options
 end
 

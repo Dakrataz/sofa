@@ -18,6 +18,8 @@ interface TestSettings {
   /** seconds without mouse and keys */
   sleepAfter?: number
   language?: Language
+  /** a second of a break, in ms */
+  second?: number
   /** who knows the newest version */
   newestSofa?: string
 }
@@ -44,6 +46,7 @@ export const newestSofa =
 export const language = (): Language => testSettings.language ?? languageOf(app.getPreferredSystemLanguages())
 
 export const sleepAfter = testSettings.sleepAfter ?? 180
+export const second = testSettings.second ?? 1000
 
 export const folders = {
   logs: join(app.getPath('userData'), 'logs'),

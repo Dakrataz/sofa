@@ -46,6 +46,33 @@ test('both want one more: the next episode opens for both, and they are ready', 
   b.remove()
 })
 
+test('a short break counts down for both, and can be longer or shorter', async ({ open, room }) => {
+  const films = episodes(4, 5)
+  const fast = (options?: Options): Promise<Sofa> => open({ ...options, settings: { second: 25 } })
+  const [alex, mia] = await evening(fast, room, films.path(4), films.path(4))
+  await button(alex, 'Short break').click()
+  await button(mia, 'One more').click()
+  const time = (sofa: Sofa): Promise<number> => sofa.page.getByRole('timer').innerText().then((text) => text.split(':').reduce((sum, part) => sum * 60 + Number(part), 0))
+  for (const sofa of [alex, mia]) await expect(sofa.page.getByRole('group', { name: 'Short break' })).toBeVisible()
+  const before = await time(mia)
+  expect(before).toBeLessThanOrEqual(300)
+  for (let i = 0; i < 3; i++) await button(alex, 'One minute more').click()
+  await expect.poll(() => time(mia)).toBeGreaterThan(before + 60)
+  await button(alex, 'I am ready').click()
+  for (let i = 0; i < 9; i++) await button(mia, 'One minute less').click({ timeout: 1_000 }).catch(() => {})
+  for (const { page } of [alex, mia]) {
+    await expect(page.getByRole('group', { name: 'The break is over' })).toBeVisible()
+    await expect(page.getByRole('timer')).toHaveText('00:00')
+    await expect(page.getByRole('button', { name: 'One minute less' })).toBeDisabled()
+  }
+  expect(room.paused).toBe(true)
+  await button(mia, 'I am ready').click()
+  await button(mia, 'Start for everyone').click()
+  for (const sofa of [alex, mia]) await expect(button(sofa, 'Show the film')).toBeVisible()
+  await expect(alex.page.getByRole('timer')).toHaveCount(0)
+  films.remove()
+})
+
 test('one has enough, and the other never finds out who it was', async ({ open, room }) => {
   const films = episodes(4, 5)
   const [alex, mia] = await evening(open, room, films.path(4), films.path(4))

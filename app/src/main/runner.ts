@@ -10,6 +10,8 @@ export interface World {
   /** a point on the screen where the film should open */
   filmScreen(): [number, number] | undefined
   focusApp(): void
+  /** blinks in the taskbar, if somebody is doing something else */
+  callApp(): void
   diagnose(): Promise<ProblemCode>
   changed(state: AppState): void
   problem(code: ProblemCode): void
@@ -24,6 +26,8 @@ export interface World {
   idle(): number
   /** after how many of these seconds somebody is asleep */
   sleepAfter: number
+  /** how long a second of a break takes, in ms. Only tests have less time */
+  second: number
 }
 
 export interface Me {
@@ -43,6 +47,7 @@ export class Runner {
   #bridge: Bridge | null = null
   #timers = new Map<Timer | `calm ${number}`, NodeJS.Timeout>()
   #sleep: NodeJS.Timeout | undefined
+  #rest: NodeJS.Timeout | undefined
   #world: World
   #setup: () => Setup
   /** what the film window knows already */
@@ -108,8 +113,25 @@ export class Runner {
     }, LOOK_EVERY)
   }
 
+  /** Counts by the clock of the computer. Timers are always a little late, and ten minutes are 600 of them. */
+  #countBreak(seconds: number): void {
+    clearTimeout(this.#rest)
+    const { second } = this.#world
+    const end = Date.now() + seconds * second
+    const next = (left: number): void => {
+      if (left === 0) return
+      this.#rest = setTimeout(() => {
+        const now = Math.min(left - 1, Math.max(0, Math.ceil((end - Date.now()) / second)))
+        next(now) // first, because the answer to this may be a new time
+        this.handle({ type: 'rest', left: now })
+      }, end - (left - 1) * second - Date.now())
+    }
+    next(seconds)
+  }
+
   async close(): Promise<void> {
     clearInterval(this.#sleep)
+    clearTimeout(this.#rest)
     for (const timer of this.#timers.values()) clearTimeout(timer)
     this.#timers.clear()
     const bridge = this.#bridge
@@ -152,6 +174,12 @@ export class Runner {
       }
       case 'focusApp':
         this.#world.focusApp()
+        return
+      case 'callApp':
+        this.#world.callApp()
+        return
+      case 'rest':
+        this.#countBreak(effect.seconds)
         return
       case 'rememberPlace':
         if (this.#state.mine) this.#world.rememberPlace(this.#state.mine)

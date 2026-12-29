@@ -3,6 +3,7 @@
   import type { AppState, Language, Profile, VideoResult } from '../../shared/types.ts'
   import Backdrop from './Backdrop.svelte'
   import Drawings from './Drawings.svelte'
+  import Invited from './Invited.svelte'
   import { move } from './motion.ts'
   import Problem from './Problem.svelte'
   import Settings from './Settings.svelte'
@@ -19,6 +20,8 @@
   let unreadable = $state(false)
   let copied = $state(false)
   let newSofa = $state<string | null>(null)
+  /** the room of the invite somebody clicked on */
+  let invitedTo = $state<string | null>(null)
   let headerHeight = $state(0)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -35,14 +38,26 @@
     if (inRoom) return app.people
     const name = profile.name.trim() || words.texts.start.you
     const { look, wears } = profile
-    return [{ id: 'me', name, look, wears, pose: 'sit', beat: 0, status: words.texts.start.thatIsYou, tone: 'plain', older: false }]
+    return [{ id: 'me', name, look, wears, pose: 'sit', beat: 0, status: words.texts.start.thatIsYou, tone: 'plain', older: false, canPoke: false }]
   })
 
   onMount(() => {
-    void window.sofa.getProfile().then((p) => (profile = p))
+    let stop: (() => void) | undefined
+    // The profile first: an invite changes the room in it
+    void window.sofa.getProfile().then((p) => {
+      profile = p
+      stop = window.sofa.onState(show)
+    })
     void window.sofa.getUpdate().then((version) => (newSofa = version))
-    return window.sofa.onState((state) => (app = state))
+    return () => stop?.()
   })
+
+  function show(state: AppState): void {
+    app = state
+    if (state.phase !== 'start' || !state.invited || !profile) return
+    profile.room = invitedTo = state.invited
+    window.sofa.answerInvite(false)
+  }
 
   $effect(() => {
     if (!still && !light) return move()
@@ -121,6 +136,8 @@
       <div class={['tv', { wide: inRoom }]}>
         {#if app.problem}
           <Problem code={app.problem} onchoose={choose} />
+        {:else if inRoom && app.invited}
+          <Invited there={app.invited} here={app.room} />
         {:else if inRoom}
           <WaitingRoom room={app} onchoose={choose} />
         {:else}
@@ -129,6 +146,7 @@
             video={app.video}
             {looking}
             {unreadable}
+            invited={invitedTo !== null && profile.room === invitedTo}
             seating={app.phase === 'seating'}
             onchoose={choose}
             onsit={() => profile && window.sofa.takeSeat($state.snapshot(profile))}

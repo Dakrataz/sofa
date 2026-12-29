@@ -255,6 +255,37 @@ test('one more? in every state', async ({ open, room }) => {
   films.remove()
 })
 
+test('a break, a poke, and an invite to another room', async ({ open, room }) => {
+  const films = episodes(4, 5)
+  const [mia, theo] = [room.friend('Mia', NAME, true), room.friend('Theo', NAME)]
+  const sofa = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0, wears: 0, theme: 3 } })
+  const { app, page, sit } = sofa
+  await size(sofa, 1280, 800)
+  await sit('Alex', 'friday-anime', FILM)
+  await expect(page.getByText('Not ready yet').first()).toBeVisible()
+  for (const [i, f] of [mia, theo].entries()) room.signal(f, 'look', [f.name, 3 + i, 0, f.name, version, i, 0, 3, 0, 'x', 0])
+  room.play(true, 522)
+  room.signal(mia, 'break', ['is', 299])
+  await expect(page.getByRole('group', { name: 'Short break' })).toBeVisible()
+  await page.getByRole('button', { name: 'Poke Theo' }).click()
+  await expect(page.locator('svg[data-pose="poke"]')).toBeVisible()
+  await page.waitForTimeout(150)
+  await shot(sofa, '9-break-and-poke')
+  await size(sofa, 800, 560)
+  for (const name of ['One minute less', 'One minute more', 'I am ready', 'Popcorn']) await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => {
+    const [a, b] = ['.break', '.reactions'].map((what) => document.querySelector(what)?.getBoundingClientRect())
+    return !!a && !!b && a.bottom <= b.top
+  }), 'the break is not behind the reactions').toBe(true)
+  await shot(sofa, '9-break-small')
+  await app.evaluate(({ app }) => app.emit('second-instance', {}, ['Sofa.exe', '--', 'sofa://room/saturday-anime'], ''))
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await shot(sofa, '9-invited-small')
+  await size(sofa, 1280, 800)
+  await shot(sofa, '9-invited')
+  films.remove()
+})
+
 test('every screen in German', async ({ open, room }) => {
   const films = episodes(4)
   const t = german

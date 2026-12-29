@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { findNext } from '../../src/main/next.ts'
 import { nextEpisode } from '../../src/shared/film.ts'
-import { readInvite } from '../../src/shared/rooms.ts'
+import { invite as invited, readInvite } from '../../src/shared/rooms.ts'
 import { languageOf, speak, texts, type Texts } from '../../src/shared/texts.ts'
 import { german } from '../../src/shared/texts.de.ts'
 
@@ -52,7 +52,7 @@ it('is really in German, apart from words that are the same', () => {
 it('an invite from a German Sofa opens the room in every Sofa', () => {
   const invite = (language: 'en' | 'de'): string => {
     speak(language)
-    return texts.invite('paper-crane-12')
+    return invited('paper-crane-12')
   }
   for (const language of ['en', 'de'] as const) {
     const text = invite(language)

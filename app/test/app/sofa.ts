@@ -24,6 +24,8 @@ export interface Options {
   profile?: unknown
   env?: Record<string, string>
   folder?: string
+  /** what Sofa starts with, such as a link */
+  args?: string[]
 }
 
 export const here = import.meta.dirname
@@ -32,7 +34,7 @@ export async function openSofa(options: Options, folder: string): Promise<Sofa> 
   const t = (options.settings?.['language'] === 'de' ? german : texts).start
   if (options.profile !== undefined) writeFileSync(join(folder, 'profile.json'), JSON.stringify(options.profile))
   const app = await _electron.launch({
-    args: [join(here, '../..')],
+    args: [join(here, '../..'), ...(options.args ?? [])],
     env: { ...(process.env as Record<string, string>), ...options.env, SOFA_TEST: JSON.stringify({ userData: folder, language: 'en', ...options.settings }) },
   })
   const page = await app.firstWindow()

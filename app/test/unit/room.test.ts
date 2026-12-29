@@ -680,8 +680,10 @@ describe('where we stopped', () => {
     expect(place()).toBe(528)
     bridge({ event: 'playback', paused: false, position: 1400 })
     expect(place()).toBeNull()
-    bridge({ event: 'playback', paused: false, position: 12 })
+    bridge({ event: 'playback', paused: false, position: 4 })
     expect(place()).toBeNull()
+    bridge({ event: 'playback', paused: false, position: 6 })
+    expect(place()).toBe(6)
   })
   it('forgets it at the end', () => {
     watch('Mia')
@@ -697,7 +699,7 @@ describe('where we stopped', () => {
     expect(sent(bridge({ event: 'users', users: [user('Alex'), user('Mia')] }))).not.toContainEqual({ cmd: 'seek', position: 522 })
   })
   it('follows the room when somebody has this film open already', () => {
-    expect(sent(arrive(522, 0, user('Mia')))).toEqual([])
+    expect(sent(arrive(522, 0, user('Mia')))).toEqual([{ cmd: 'signal', kind: 'place', data: 522 }]) // only a question
     expect(sent(arrive(522, 700, user('Mia', { file: null })))).toEqual([])
     expect(sent(arrive(null, 0))).toEqual([])
     expect(sent(arrive(522, 0, user('Mia', { file: null })))).toEqual([{ cmd: 'seek', position: 522 }])

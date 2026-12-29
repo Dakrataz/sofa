@@ -25,7 +25,10 @@ it('everything they can wear is the same too, and so are the reactions', () => {
   expect(worn('art.wearables', 'art.hat =')).toEqual(wearables.flat())
   const bun = looks.find((l) => l.bun)
   expect(worn('art.hat_beside_bun', 'local face')).toEqual(bun && wornBy(bun, 3))
-  for (const { a, b, line } of reactions) for (const d of [a, b, line ?? '']) expect(art).toContain(d)
+  for (const { a, b, more = [], line } of reactions) {
+    for (const d of [a, b, line ?? '']) expect(art).toContain(d)
+    for (const { d, colour } of more) expect(art).toContain(`d = '${d}', colour = '${colour.slice(1)}'`)
+  }
 })
 
 it('there are as many words and drawings as the numbers promise', () => {

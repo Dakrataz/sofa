@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Sofa: watch together</title>
+    <meta name="description" content="Watch anime and series with your friends, everybody at home, all at the same second." />
+    <meta property="og:title" content="Come and watch with me!" />
+    <meta property="og:description" content="Open this in your browser, and Sofa takes you to the right room." />
+    <meta property="og:image" content="https://dakrataz.github.io/sofa/pictures/waiting-room.png" />
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="page.css" />
+    <script src="page.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <img src="icon.svg" alt="" width="72" height="72" />
+      <span>Sofa</span>
+    </header>
+    <main>
+      <h1 data-text="title">Watch together</h1>
+      <p class="lead" data-text="lead">Watch anime and series with your friends, everybody at home, all at the same second.</p>
+      <noscript><p>Open Sofa and paste the message with the invite into "Room".</p></noscript>
+
+      <section id="open" hidden>
+        <h2 data-text="have">I have Sofa</h2>
+        <a class="big" id="go" data-text="open">Open Sofa</a>
+        <p class="small" data-text="ask">Your browser may ask if it can open Sofa. Say yes.</p>
+      </section>
+
+      <section id="get">
+        <h2 data-text="get">Get Sofa for free</h2>
+        <p id="elsewhere" hidden data-text="elsewhere">Sofa runs on computers with Windows or Linux. Open this page there.</p>
+        <p class="files">
+          <a class="big" id="windows" href="https://github.com/Dakrataz/sofa/releases/latest/download/Sofa-Setup.exe" data-text="windows">Download for Windows</a>
+          <a class="big" id="linux" href="https://github.com/Dakrataz/sofa/releases/latest/download/Sofa.deb" data-text="linux">Download for Linux (.deb)</a>
+          <a class="big" id="appimage" href="https://github.com/Dakrataz/sofa/releases/latest/download/Sofa.AppImage" data-text="appimage">Another Linux (AppImage)</a>
+        </p>
+        <p class="small" id="then" hidden data-text="then">Install it and open it once. Then come back here and click on "Open Sofa".</p>
+        <p class="small"><a href="https://github.com/Dakrataz/sofa#install-it" data-text="help">Help with installing</a></p>
+      </section>
+
+      <section id="by-hand" hidden>
+        <h2 data-text="nothing">Nothing happens?</h2>
+        <p data-text="paste">Open Sofa yourself and type this into "Room":</p>
+        <p class="room"><strong id="room"></strong> <button id="copy" type="button" data-text="copy">Copy</button></p>
+      </section>
+    </main>
+    <p id="said" role="status"></p>
+  </body>
+</html>

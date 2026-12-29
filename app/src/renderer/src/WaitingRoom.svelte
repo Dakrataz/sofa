@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AppState } from '../../shared/types.ts'
+  import Break from './Break.svelte'
   import Reactions from './Reactions.svelte'
   import { words } from './words.svelte.ts'
 
@@ -20,6 +21,9 @@
     {room.phase === 'counting' ? room.count : ''}
   </div>
 
+  {#if room.rest}
+    <div class="rest"><Break rest={room.rest} disabled={!room.canReact} /></div>
+  {/if}
   {#if room.phase === 'waiting'}
     <div class="reactions"><Reactions disabled={!room.canReact} /></div>
   {/if}
@@ -144,6 +148,12 @@
     background: var(--night);
     color: var(--yellow);
     font: 400 200px/1 var(--title);
+  }
+  .rest {
+    position: relative;
+    align-self: center;
+    margin: auto 0;
+    padding-top: 56px;
   }
   .reactions {
     position: relative;

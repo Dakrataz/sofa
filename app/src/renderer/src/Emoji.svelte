@@ -11,5 +11,6 @@
 {#if r}
   <path d={r.a} fill={r.ac} />
   <path d={r.b} fill={r.bc} />
+  {#each r.more ?? [] as { d, colour } (d)}<path {d} fill={colour} />{/each}
   {#if r.line}<path d={r.line} fill="none" stroke="#2A1226" stroke-width="3" stroke-linecap="round" />{/if}
 {/if}

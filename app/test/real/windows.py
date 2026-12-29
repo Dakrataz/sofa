@@ -25,7 +25,8 @@ def press(hwnd):
 def keys(hwnd):
     for name in args:
         code = ord(name) if len(name) == 1 else getattr(win32con, "VK_" + name)
-        scan = win32api.MapVirtualKey(code, 0) << 16 | 1
+        # Without the second bit the arrows are those of the number block
+        scan = win32api.MapVirtualKey(code, 0) << 16 | 1 | (1 << 24 if name in ("LEFT", "RIGHT", "UP", "DOWN") else 0)
         win32gui.PostMessage(hwnd, win32con.WM_KEYDOWN, code, scan)
         win32gui.PostMessage(hwnd, win32con.WM_KEYUP, code, scan | 0xC0000000)
         time.sleep(0.03)

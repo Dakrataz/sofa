@@ -10,6 +10,8 @@ files:
   - out/**
   - package.json
 electronLanguages: [en-US, de]
+# Linux only. On Windows links.nsh does it
+protocols: { name: Sofa, schemes: [sofa] }
 extraResources:
   - { from: ../installer/out/bridge, to: bridge }
   - { from: ../film, to: film, filter: ['**/*', '!test_film.py', '!pictures/**', '!__pycache__/**'] }
@@ -26,6 +28,7 @@ nsis:
   perMachine: false
   createDesktopShortcut: always
   runAfterFinish: true
+  include: ../installer/links.nsh
   # Always the same name, so that a link to the newest version keeps working
   artifactName: Sofa-Setup.${ext}
 

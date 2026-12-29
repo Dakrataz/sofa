@@ -12,12 +12,14 @@
     looking: boolean
     /** the last file was not a film */
     unreadable: boolean
+    /** the room comes from an invite */
+    invited: boolean
     seating: boolean
     onchoose: () => void
     onsit: () => void
     onback: () => void
   }
-  let { profile = $bindable(), video, looking, unreadable, seating, onchoose, onsit, onback }: Props = $props()
+  let { profile = $bindable(), video, looking, unreadable, invited, seating, onchoose, onsit, onback }: Props = $props()
 
   const t = $derived(words.texts.start)
   let nudged = $state(false)
@@ -30,7 +32,7 @@
     if (unreadable) return t.hint.unreadable
     if (nudge === 'name') return t.hint.noName
     if (nudge === 'video') return t.hint.noVideo
-    return video ? t.hint.sameFile : t.hint.stays
+    return video ? t.hint.sameFile : invited ? t.hint.invited : t.hint.stays
   })
 
   function sit(e: SubmitEvent): void {

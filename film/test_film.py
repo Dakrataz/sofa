@@ -48,10 +48,17 @@ def state(**more):
 
 
 REASONS = [("snacks", "Snacks"), ("toilet", "Toilet break"), ("phone", "Phone call"), ("what", "Wait, what happened?")]
-PAUSED = {"title": "Alex is getting snacks", "text": "The film is stopped for everyone at 00:09.", "shrinks": True, "picture": None,
+BREAKS = [{"id": "break5", "label": "5 minute break"}, {"id": "break10", "label": "10 minute break"}]
+PAUSED = {"title": "Alex is getting snacks", "text": "The film is stopped for everyone at 00:09.", "shrinks": True, "picture": None, "breaks": BREAKS, "rest": None,
           "choices": [{"id": i, "label": label, "on": i == "snacks"} for i, label in REASONS],
           "buttons": [{"id": "carry_on", "label": "Carry on together", "main": True}]}
-LOST = {"title": "Theo lost connection", "text": "The film is stopped for everyone at 00:09.", "shrinks": False, "picture": "cable", "choices": [],
+BREAK = {**PAUSED, "breaks": [], "choices": PAUSED["choices"][:3], "rest": {"time": "04:59", "less": True, "more": True},
+         "buttons": [{"id": "back", "label": "I am back", "main": True}, {"id": "carry_on", "label": "Carry on together", "main": False}]}
+# The longest words there are, in two rows each
+TALLEST = {**BREAK, "title": "Bartholomäus S. telefoniert", "text": "Wir sind ein Stück zurückgegangen. Der Film wartet bei 1:08:42.",
+           "choices": [{"id": i, "label": label, "on": i == "phone"} for i, label in (("snacks", "Snacks"), ("toilet", "Klopause"), ("phone", "Telefon"))],
+           "buttons": [{"id": "back", "label": "Ich bin wieder da", "main": True}, {"id": "carry_on", "label": "Zusammen weiterschauen", "main": False}]}
+LOST = {"breaks": [], "rest": None, "title": "Theo lost connection", "text": "The film is stopped for everyone at 00:09.", "shrinks": False, "picture": "cable", "choices": [],
         "buttons": [{"id": "wait", "label": "Wait for Theo", "main": True}, {"id": "without", "label": "Watch without Theo", "main": False}]}
 
 
@@ -115,7 +122,17 @@ class Film:
         time.sleep(0.3)
 
     def get(self, name): return self.mpv.command("get_property", name)
-    def set(self, name, value): self.mpv.command("set_property", name, value); time.sleep(0.1)
+    def set(self, name, value):
+        for _ in range(5):
+            self.mpv.command("set_property", name, value); time.sleep(0.1)
+            if name != "time-pos" or not self.get("pause"):
+                return
+            # Right after loading, mpv 0.37 on a slow computer can land on the next key frame instead, at 10.42.
+            # And while it is still jumping, it only says where it wants to go
+            self.wait(lambda: not self.get("seeking"))
+            if near(self.get("time-pos"), value, 0.1):
+                return time.sleep(0.27)     # the buttons look at the time four times a second
+        raise AssertionError("mpv does not go to %s" % value)
     def key(self, *names):
         for name in names:
             self.mpv.command("keypress", name)
@@ -292,12 +309,14 @@ def languages(f, ok, other):
     f.wait(lambda: now() == ["jpn", "English"])
     ok("the first time: subtitles in the language of the computer, not only the signs")
     f.click("sub"); f.picture("3d-subtitles")
-    assert f.click("option2") == [{"action": "language", "data": {"kind": "sub", "lang": "de", "title": "Full"}}]
+    assert f.click("option1") == [{"action": "language", "data": {"kind": "sub", "off": True}}], "off is the first one"
+    f.wait(lambda: now() == ["jpn", None]); f.click("sub")
+    assert f.click("option3") == [{"action": "language", "data": {"kind": "sub", "lang": "de", "title": "Full"}}]
     f.wait(lambda: now() == ["jpn", "Full"])
     f.click("audio"); f.picture("3d-language")
     assert f.click("option2") == [{"action": "language", "data": {"kind": "audio", "lang": "de"}}]
     f.wait(lambda: now() == ["ger", "Full"])
-    f.click("sub"); assert f.click("option6") == [{"action": "language", "data": {"kind": "sub", "off": True}}]
+    f.click("sub"); assert f.click("option1") == [{"action": "language", "data": {"kind": "sub", "off": True}}]
     f.wait(lambda: now() == ["ger", None])
     ok("choosing subtitles and spoken language")
 
@@ -322,6 +341,14 @@ def cards(f, ok):
     assert not f.get("sub-visibility"), "letters would stick out behind the card"
     assert f.click("card:phone") == [{"action": "card", "data": "phone"}]
     assert f.click("card:carry_on") == [{"action": "card", "data": "carry_on"}]
+    assert f.click("card:break5") == [{"action": "card", "data": "break5"}]
+    f.show(state(card=BREAK)); f.wake(); f.picture("3b-break")
+    for name in ("less", "more", "back", "carry_on"):
+        assert f.click("card:" + name) == [{"action": "card", "data": name}], name
+    f.show(state(card={**BREAK, "rest": {"time": "00:42", "less": False, "more": True}}))
+    assert f.click("card:less") == [] and f.click("card:more") != [], "there is less than a minute left"
+    f.show(state(card={**BREAK, "title": "The break is over", "shrinks": False, "rest": {"time": "00:00", "less": False, "more": True}, "buttons": PAUSED["buttons"]}))
+    f.wake(); f.picture("3b-break-over")
     f.show(state(card=LOST)); f.wake(); f.picture("4-lost")
     assert f.click("card:without") == [{"action": "card", "data": "without"}]
     assert f.click("card:wait") == [{"action": "card", "data": "wait"}]
@@ -338,6 +365,11 @@ def cards(f, ok):
     assert f.get("sub-visibility")
     f.picture("3b-small")
     f.wake(); assert "card:carry_on" in f.where()["hits"], "the mouse brings it back"
+    f.show(state(card={**BREAK, "title": "Mia is on the phone"}))
+    for left in range(29):    # the app sends the time every second. That must not wake anything
+        f.show(state(card={**BREAK, "title": "Mia is on the phone", "rest": {"time": "04:%02d" % (58 - left), "less": True, "more": True}})); time.sleep(0.15)
+    w = f.where(); assert w["small"] and not w["hits"], w
+    f.picture("3b-break-small")
     ok("a pause card gets out of the way, one that asks something does not")
 
     f.show(state(online=False, card={**LOST, "title": "You lost connection", "buttons": []}))
@@ -451,14 +483,23 @@ def sizes(a, tmp, film, ok):
     long = {**PAUSED, "title": "Bartholomäus is getting snacks", "text": "The film is stopped for everyone at 1:08:42."}
     for w, h in ((640, 360), (640, 480), (900, 640), (1920, 804), (3840, 2160)):
         f = Film(a, tmp, film, state(people=many, card=long, title="The Extremely Long Title of a Film That Nobody Can Remember Anyway, Part Two"), (w, h))
-        f.set("time-pos", 9); f.wake()
-        f.picture("size-%dx%d" % (w, h))
-        apart(f, w, h)
-        f.show(state(people=many, words=GERMAN, title="Der außergewöhnlich lange Titel eines Films, den sich niemand merken kann", episode="Staffel 2, Folge 14"))
-        f.set("time-pos", 1); f.wake()
-        f.picture("size-%dx%d-german" % (w, h))
-        assert "skip" in apart(f, w, h)
-        f.close()
+        try:
+            f.set("time-pos", 9); f.wake()
+            f.picture("size-%dx%d" % (w, h))
+            apart(f, w, h)
+            f.show(state(people=many, words=GERMAN, title="Der außergewöhnlich lange Titel eines Films, den sich niemand merken kann", episode="Staffel 2, Folge 14"))
+            f.set("time-pos", 1); f.wake()
+            f.picture("size-%dx%d-german" % (w, h))
+            assert "skip" in apart(f, w, h)
+            f.show(state(people=many, words=GERMAN, card=TALLEST)); f.wake()
+            f.picture("size-%dx%d-break" % (w, h))
+            f.wake(); x, y, _, bw, bh = f.where()["hits"]["card"]
+            beside = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(PICTURES, "size-%dx%d-break.png" % (w, h)), "-vf", "crop=2:%d:%d:%d" % (bh * 0.9, x + bw / 2 + 2, y - bh * 0.45),
+                                     "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+            assert len(beside) > 100 and max(beside[0::3]) - min(beside[0::3]) < 12, "letters stick out of the card at %d x %d" % (w, h)
+            assert {"card:less", "card:more", "card:snacks", "card:phone", "card:back", "card:carry_on"} <= set(apart(f, w, h))
+        finally:
+            f.close()
     ok("from 640 to 3840 pixels everything is there, in both languages")
 
 
@@ -507,13 +548,14 @@ if __name__ == "__main__":
                 f.close()
 
     # Each test has its own film window, so they can run side by side
-    threads = [threading.Thread(target=run, args=(t,)) for t in (buttons, keys, languages, cards, quiet, light, skipping, sizes) if not a.only or t.__name__ in a.only]
+    threads = [threading.Thread(target=run, args=(t,), name=t.__name__) for t in (buttons, keys, languages, cards, quiet, light, skipping, sizes) if not a.only or t.__name__ in a.only]
     for t in threads:
         t.start()
         if a.only:
             t.join(120)
     for t in threads:
         t.join(120)
+    failed += [t.name for t in threads if t.is_alive() and t.name not in failed]    # not finished is not passed
     print("ALL PASSED" if not failed else "FAILED: " + ", ".join(failed), flush=True)
     time.sleep(0.5)
     if not failed:    # the logs only matter when something went wrong

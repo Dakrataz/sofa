@@ -10,6 +10,7 @@ import { LANGUAGES, speak, texts } from '../shared/texts.ts'
 import { WISHES, type Language, type MainButton, type VideoResult } from '../shared/types.ts'
 import { startBridge } from './bridge.ts'
 import { whatIsWrong } from './internet.ts'
+import { introduceAppImage, roomIn } from './links.ts'
 import { log } from './log.ts'
 import { lastLanguages, placeOf, saveLanguages, savePlace } from './memory.ts'
 import { findNext } from './next.ts'
@@ -17,7 +18,7 @@ import { readVideo } from './probe.ts'
 import { freshRoom, loadProfile, saveProfile, tidyProfile } from './profile.ts'
 import { saveReport } from './report.ts'
 import { Runner } from './runner.ts'
-import { folders, language, sleepAfter } from './settings.ts'
+import { folders, language, second, sleepAfter } from './settings.ts'
 import { newerSofa, openDownload } from './update.ts'
 import { stopWarmUp, warmUp } from './warmup.ts'
 
@@ -56,6 +57,9 @@ const runner = new Runner(me, {
     win.moveTop()
     win.focus()
   },
+  callApp() {
+    if (win && !win.isFocused()) win.flashFrame(true)
+  },
   diagnose: whatIsWrong,
   changed: (state) => win?.webContents.send(c.state, state),
   problem: (code) => log('problem', code),
@@ -66,6 +70,7 @@ const runner = new Runner(me, {
   openFilm: (path) => void useVideo(path),
   idle: () => powerMonitor.getSystemIdleTime(),
   sleepAfter,
+  second,
 })
 
 const spoken = (): Language => runner.language ?? language()
@@ -161,6 +166,9 @@ function listen(): void {
     const wish = WISHES.find((w) => w === answer)
     if (wish) runner.handle({ type: 'wish', wish })
   })
+  hear(c.poke, (id) => typeof id === 'string' && runner.handle({ type: 'poke', id }))
+  hear(c.stretchBreak, (longer) => typeof longer === 'boolean' && runner.handle({ type: 'stretch', longer }))
+  hear(c.answerInvite, (go) => typeof go === 'boolean' && runner.handle({ type: 'answerInvite', go }))
   answer(c.findNext, pickNext)
   hear(c.leave, () => runner.handle({ type: 'leave' }))
   hear(c.retry, () => runner.handle({ type: 'retry' }))
@@ -195,6 +203,7 @@ function openWindow(): void {
     },
   })
   win.once('ready-to-show', () => win?.show())
+  win.on('focus', () => win?.flashFrame(false))
   win.once('closed', () => {
     win = null
     stopWarmUp()
@@ -213,7 +222,17 @@ function openWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  const invited = (args: readonly string[]): boolean => {
+    const room = roomIn(args)
+    if (!room) return false
+    log('app', 'an invite was clicked')
+    runner.handle({ type: 'invited', room })
+    return true
+  }
+  invited(process.argv)
+  // Somebody opens Sofa again, or clicks on an invite. The new one ends at once, and tells this one
+  app.on('second-instance', (_, args) => {
+    if (invited(args)) return
     if (win?.isMinimized()) win.restore()
     win?.focus()
   })
@@ -236,5 +255,6 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null)
     listen()
     openWindow()
+    if (app.isPackaged) introduceAppImage().catch((e: unknown) => log('problem', `could not register the links: ${String(e)}`))
   })
 }

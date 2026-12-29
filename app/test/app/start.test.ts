@@ -43,6 +43,46 @@ test('remembers everything but the video', async ({ open }) => {
   await expect(page.getByRole('button', { name: /Drop your video here/ })).toBeVisible()
 })
 
+test('an invite fills in the room, and never moves anybody without asking', async ({ open }) => {
+  const { app, page, sit, choose } = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0 } })
+  // What the browser does: it starts Sofa once more, and that one only passes on the link
+  const click = (link: string): Promise<unknown> => app.evaluate(({ app }, link) => app.emit('second-instance', {}, ['Sofa.exe', '--', link], ''), link)
+  const field = page.getByRole('textbox', { name: 'Room' })
+  await expect(field).toHaveValue('friday-anime')
+  await page.getByLabel('Your name').fill('Alexa')
+  await click('sofa://room/cozy-otter-7k3f9')
+  await expect(field).toHaveValue('cozy-otter-7k3f9')
+  await expect(page.getByLabel('Your name')).toHaveValue('Alexa')
+  await expect(page.getByText('You are invited! Now pick your video.')).toBeVisible()
+  await click('sofa://nonsense')
+  await expect(field).toHaveValue('cozy-otter-7k3f9')
+  await choose(FILM)
+  await sit('Alexa', 'cozy-otter-7k3f9', FILM)
+  await expect(page.getByText('Room: cozy-otter-7k3f9')).toBeVisible()
+
+  await click('sofa://room/cozy-otter-7k3f9') // I am here already
+  await click('sofa://room/paper-crane-12')
+  await expect(page.getByText('You are invited to "paper-crane-12". Right now you are in "cozy-otter-7k3f9".')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stay here' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(page.getByText('Room: cozy-otter-7k3f9')).toBeVisible()
+  await click('sofa://room/paper-crane-12')
+  await page.getByRole('button', { name: 'Go there' }).click()
+  await expect(field).toHaveValue('paper-crane-12')
+  await expect(page.getByText('Harbour of Paper Birds, episode 4')).toBeVisible() // the video is still there
+  await page.getByRole('button', { name: 'Take a seat' }).click()
+  await expect(page.getByText('Room: paper-crane-12')).toBeVisible()
+})
+
+test('an invite also starts Sofa, and puts nobody into the room', async ({ open, room }) => {
+  const { page } = await open({ profile: { name: 'Alex', room: 'friday-anime', look: 0 }, args: ['--', 'sofa://room/cozy-otter-7k3f9'] })
+  await expect(page.getByRole('textbox', { name: 'Room' })).toHaveValue('cozy-otter-7k3f9')
+  await expect(page.getByText('You are invited! Now pick your video.')).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(room.members).toEqual([])
+})
+
 test('makes a room nobody can guess, and finds the room in a pasted invite', async ({ open }) => {
   const { app, page, sit } = await open({ profile: 'broken' })
   const field = page.getByRole('textbox', { name: 'Room' })

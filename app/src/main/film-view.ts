@@ -2,7 +2,7 @@
 import { clock, episodeText, readFilmName } from '../shared/film.ts'
 import { texts } from '../shared/texts.ts'
 import { REASONS, type FilmCard, type FilmState } from '../shared/types.ts'
-import { peopleOf, type RoomState } from './room.ts'
+import { BREAKS, peopleOf, restOf, type RoomState } from './room.ts'
 
 /** Things about this computer that do not change while Sofa runs. */
 export interface Setup {
@@ -43,6 +43,8 @@ function cardOf(s: RoomState): FilmCard | null {
     picture: null,
     shrinks: true,
     choices: [],
+    breaks: [],
+    rest: null,
     buttons: [{ id: 'carry_on', label: t.carryOn, main: true }],
     ...more,
   })
@@ -69,10 +71,30 @@ function cardOf(s: RoomState): FilmCard | null {
   }
 
   if (!s.stop) return null
-  const { by, me, reason, welcome, rewound } = s.stop
+  const { by, me, reason, welcome, rewound, back: whoIsBack } = s.stop
+  const rest = restOf(s)
+  const choices = me ? REASONS.map((id) => ({ id, label: t.reasons[id], on: id === reason })) : []
+  if (rest) {
+    const over = s.rest === 0
+    const { title, ...clock } = rest
+    return card(over || !reason || by === null ? title : `${nameOfWho(s, by, me)} ${t.does[reason]}`, {
+      rest: clock,
+      // Nobody takes a break because they are confused, and the card has to fit into a small window
+      choices: choices.filter((choice) => choice.id !== 'what'),
+      // Whoever comes back too late should still see it
+      shrinks: !over,
+      // Only for the one who went away. The others can't know that better
+      buttons: me && !over
+        ? [{ id: 'back', label: texts.rest.back, main: true }, { id: 'carry_on', label: t.carryOn, main: false }]
+        : [{ id: 'carry_on', label: t.carryOn, main: true }],
+    })
+  }
+  if (whoIsBack) return card(t.back([whoIsBack]))
   if (welcome) return card(t.youAreBack)
   if (by === null) return card(t.stopped)
-  const who = me ? s.profile.name : (s.friends[by]?.name ?? (by.replace(/_+$/, '') || by))
+  const who = nameOfWho(s, by, me)
   const title = reason ? `${who} ${t.does[reason]}` : me ? t.youPaused : t.paused(who)
-  return card(title, { ...(rewound && reason === 'what' && { text: t.wentBack(time) }), choices: me ? REASONS.map((id) => ({ id, label: t.reasons[id], on: id === reason })) : [] })
+  return card(title, { ...(rewound && reason === 'what' && { text: t.wentBack(time) }), choices, breaks: me ? BREAKS.map((minutes) => ({ id: `break${minutes}`, label: texts.rest.offer(minutes) })) : [] })
 }
+
+const nameOfWho = (s: RoomState, by: string, me: boolean): string => (me ? s.profile.name : (s.friends[by]?.name ?? (by.replace(/_+$/, '') || by)))

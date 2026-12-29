@@ -32,6 +32,7 @@ export const german: Texts = {
       noVideo: 'Such zuerst dein Video aus.',
       noName: 'Sag uns zuerst deinen Namen.',
       unreadable: 'Dieses Video geht nicht auf. Nimm ein anderes.',
+      invited: 'Du bist eingeladen! Such jetzt dein Video aus.',
     },
   },
 
@@ -98,6 +99,31 @@ export const german: Texts = {
     notCopied: 'Das hat nicht geklappt. Versuch es noch mal.',
   },
 
+  rest: {
+    title: 'Kurze Pause',
+    over: 'Die Pause ist vorbei',
+    offer: (minutes) => `${minutes} Minuten Pause`,
+    back: 'Ich bin wieder da',
+    less: 'Eine Minute weniger',
+    more: 'Eine Minute mehr',
+    longer: 'hat die Pause verlängert',
+    shorter: 'hat die Pause verkürzt',
+  },
+
+  poke: {
+    short: 'Anstupsen',
+    label: (name) => `${name} anstupsen`,
+    you: (name) => `${name} stupst dich an!`,
+    friend: (name, whom) => `${name} stupst ${whom} an.`,
+  },
+
+  invited: {
+    title: 'In den anderen Raum gehen?',
+    text: (there, here) => `Du bist in „${there}“ eingeladen. Gerade bist du in „${here}“.`,
+    go: 'Dorthin gehen',
+    stay: 'Hier bleiben',
+  },
+
   more: {
     title: 'Noch eine?',
     ready: (episode) => `${episode} ist bereit.`,
@@ -162,7 +188,7 @@ export const german: Texts = {
   },
 
   // The last line stays English: Sofa 0.1 and 0.2 look for exactly this word
-  invite: (room) => `Schau mit mir! Öffne Sofa und füge das bei „Raum“ ein:\nRoom: ${room}`,
+  invite: (room, link) => `Schau mit mir! Klick hier:\n${link}\n\nOder öffne Sofa und füge das bei „Raum“ ein:\nRoom: ${room}`,
 
   problem: {
     retry: 'Noch mal versuchen',

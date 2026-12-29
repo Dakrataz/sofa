@@ -82,6 +82,9 @@
         <path class="zed" style:--n={i} d="M0 0 H{s} L0 {s} H{s}" stroke-width={s / 3.6} stroke-linecap="round" stroke-linejoin="round" fill="none" />
       </g>
     {/each}
+  {:else if pose === 'poke'}
+    <path d="M-2 92 L-16 85 M-5 110 L-21 110 M122 92 L136 85 M125 110 L141 110" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" />
+    <g class="wobble">{@render body()}{@render head()}</g>
   {:else if pose === 'heart'}
     {@render body()}
     <g class="sway">{@render head()}</g>
@@ -173,6 +176,12 @@
   .cheer {
     animation-duration: 0.7s;
   }
+  /* Without movement they still lean to the side */
+  .wobble {
+    transform: rotate(8deg);
+    transform-origin: 60px 130px;
+    animation: wobble 1.3s ease-in-out infinite;
+  }
   .leap {
     animation: leap 1.6s ease-in-out infinite;
   }
@@ -228,6 +237,13 @@
   @keyframes shake {
     0%, 100% { transform: rotate(-3deg); }
     50% { transform: translateY(-6px) rotate(3deg); }
+  }
+  @keyframes wobble {
+    0%, 100% { transform: rotate(0); }
+    14% { transform: rotate(13deg); }
+    34% { transform: rotate(-10deg); }
+    54% { transform: rotate(7deg); }
+    74% { transform: rotate(-4deg); }
   }
   @keyframes leap {
     0%, 60%, 100% { transform: translateY(-4px); }

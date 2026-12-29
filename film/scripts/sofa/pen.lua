@@ -172,6 +172,9 @@ local widths, known = {}, 0
 function pen.width(s, size, font)
   font = font or pen.TEXT
   if s == '' then return 0 end
+  -- mpv only measures what fits into its picture. The rest of a long sentence would not count, so take it in pieces
+  local cut = #s > 24 and s:sub(1, 24):match('^.*() ')
+  if cut and cut > 1 and cut < #s then return pen.width(s:sub(1, cut), size, font) + pen.width(s:sub(cut + 1), size, font) end
   local key = font .. '|' .. s
   if not widths[key] then
     if known > 3000 then widths, known = {}, 0 end

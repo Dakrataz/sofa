@@ -35,6 +35,7 @@ const english = {
       noVideo: 'Pick your video first.',
       noName: 'Tell us your name first.',
       unreadable: 'This video does not open. Try another one.',
+      invited: 'You are invited! Now pick your video.',
     },
   },
 
@@ -100,6 +101,34 @@ const english = {
     offline: 'Lost the connection. Trying again.',
     reloading: 'Getting your video ready.',
     notCopied: 'That did not work. Please try again.',
+  },
+
+  /** A break with a countdown */
+  rest: {
+    title: 'Short break',
+    over: 'The break is over',
+    offer: (minutes: number) => `${minutes} minute break`,
+    back: 'I am back',
+    less: 'One minute less',
+    more: 'One minute more',
+    /** after a name */
+    longer: 'made the break longer',
+    shorter: 'made the break shorter',
+  },
+
+  poke: {
+    short: 'Poke',
+    label: (name: string) => `Poke ${name}`,
+    you: (name: string) => `${name} pokes you!`,
+    friend: (name: string, whom: string) => `${name} pokes ${whom}.`,
+  },
+
+  /** Somebody clicked on an invite while they already sit somewhere else */
+  invited: {
+    title: 'Go to the other room?',
+    text: (there: string, here: string) => `You are invited to "${there}". Right now you are in "${here}".`,
+    go: 'Go there',
+    stay: 'Stay here',
   },
 
   /** After an episode */
@@ -168,7 +197,8 @@ const english = {
     isBack: 'is back',
   },
 
-  invite: (room: string) => `Come and watch with me! Open Sofa and paste this into "Room":\nRoom: ${room}`,
+  // Sofa finds the room in the last line, also the old ones that don't know the link
+  invite: (room: string, link: string) => `Come and watch with me! Click here:\n${link}\n\nOr open Sofa and paste this into "Room":\nRoom: ${room}`,
 
   problem: {
     retry: 'Try again',

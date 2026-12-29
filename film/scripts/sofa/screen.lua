@@ -52,6 +52,7 @@ function screen.reaction(kind, x, y, scale, more)
   if not r then return end
   pen.fill(r.a, x, y, scale, r.ac, more)
   if r.b then pen.fill(r.b, x, y, scale, r.bc, more) end
+  for _, s in ipairs(r.more or {}) do pen.fill(s.d, x, y, scale, s.colour, more) end
   if r.line then pen.line(r.line, x, y, scale, art.ink, 3, more) end
 end
 
@@ -301,7 +302,7 @@ local function card(S, act, side)
     end
     local function row(list, height, gap, padding, size_of, paint)
       if not list or #list == 0 then return end
-      y = y + (list == c.choices and 14 or c.picture and 18 or 14)
+      y = y + (list == c.breaks and 8 or list == c.buttons and c.picture and 18 or 14)
       local px = x + 26
       for i, b in ipairs(list) do
         local bw = math.min(inside, pen.width(b.label, size_of(b), pen.BOLD) + 2 * padding(b))
@@ -311,11 +312,27 @@ local function card(S, act, side)
       end
       y = y + height
     end
-    row(c.choices, 44, 8, function() return 18 end, function() return 16 end, function(b, px, py, bw)
+    local function pill(b, px, py, bw)
       local on = hit(S, 'card:' .. b.id, px, py, bw, 44, 22, function() act.card(b.id) end)
       pen.frame(px, py, bw, 44, 22, b.on and art.plum or on and 'FFE3D3' or art.white, art.plum, 2)
       pen.text(b.label, px + bw / 2, py + 22, 16, b.on and art.white or art.ink, 5, pen.BOLD)
-    end)
+    end
+    -- How long the break still takes, with a minute less and a minute more
+    if c.rest then
+      y = y + 12
+      if draw then
+        for _, b in ipairs { { 'less', 0, 'M5 12 H19', c.rest.less }, { 'more', 56 + 200, 'M5 12 H19 M12 5 V19', c.rest.more } } do
+          local px = x + 26 + b[2]
+          local on = hit(S, 'card:' .. b[1], px, y, 56, 56, 28, b[4] and function() act.card(b[1]) end or nil)
+          pen.box(px, y, 56, 56, 28, not b[4] and 'FFE3D3' or on and 'FFE07A' or art.yellow)
+          pen.line(b[3], px + 16, y + 16, 1, art.ink, 4, { alpha = b[4] and 1 or 0.35 })
+        end
+        pen.text(c.rest.time, x + 26 + 56 + 100, y + 28, 44, art.ink, 5, pen.TITLE)
+      end
+      y = y + 56
+    end
+    row(c.choices, 44, 8, function() return 18 end, function() return 16 end, pill)
+    row(c.breaks, 44, 8, function() return 18 end, function() return 16 end, pill)
     row(c.buttons, 52, 12, function(b) return b.main and 28 or 24 end, function(b) return b.main and 18 or 16 end, function(b, px, py, bw)
       local on = hit(S, 'card:' .. b.id, px, py, bw, 52, 26, not b.off and function() act.card(b.id) end or nil)
       if not b.main then
@@ -377,7 +394,9 @@ function screen.draw(S, width, height, act)
     side = 300
   end
   if S.skip and not full then skip_button(S, act) end
-  if full then card(S, act, side) elseif app.card and not awake then label(app.card.title, art.icons.pause) end
+  if full then card(S, act, side) elseif app.card and not awake then
+    label(app.card.title .. (app.card.rest and '  ' .. app.card.rest.time or ''), art.icons.pause)
+  end
   if S.now < (S.volume_until or 0) then label(string.format(app.words.volume, math.floor((S.volume or 0) + 0.5))) end
   if bubble then bubble() end
   for _, h in ipairs(screen.hits) do

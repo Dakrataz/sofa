@@ -309,6 +309,53 @@ test('two apps, on top of the film: buttons, cards, a pulled cable, and the next
   }
 })
 
+test('two apps carry on where they stopped, however they come back', async ({ open, tag }) => {
+  test.skip(!windowsOnly, 'closes the films with Windows functions')
+  const long = film('Paper Birds - 03.mkv', 180)
+  const port = 19700 + (process.pid % 90)
+  const stop = await server(port)
+  try {
+    const names = ['Alex', 'Mia']
+    const settings = { server: `127.0.0.1:${port}` }
+    const start = (folders: string[] = []): Promise<Sofa[]> =>
+      Promise.all(names.map(async (name, i) => {
+        const sofa = await open(name, settings, folders[i])
+        await sofa.sit(name, 'friday-anime', long)
+        return sofa
+      }))
+    const times = (): number[] => names.map((name) => films(tag)[name]?.time ?? -1)
+    const waitsAt = async (spot: number): Promise<void> => {
+      await expect.poll(() => Math.max(...times().map((time) => Math.abs(time - spot)))).toBeLessThan(2.5)
+      await new Promise((done) => setTimeout(done, 1500)) // and stays there
+      expect(Math.max(...times().map((time) => Math.abs(time - spot)))).toBeLessThan(2.5)
+      for (const f of Object.values(films(tag))) expect(f.paused).toBe(true)
+    }
+    const first = await start()
+    for (const { page } of first) for (const name of names) await expect(seat(page, name)).toContainText('Not ready yet')
+    for (const { page } of first) await press(page, 'I am ready')
+    await press(first[0]?.page as Page, 'Start for everyone')
+    await expect.poll(() => Math.min(...times())).toBeGreaterThan(9) // not even half a minute
+
+    // Both press Alt+F4 at the same moment
+    const [spot = 0] = times()
+    films(tag, 'close')
+    for (const { page } of first) await expect(page.getByText('You closed the film. It is stopped for everyone.')).toBeVisible()
+    for (const { page } of first) await expect(page.getByRole('button', { name: 'I am ready' })).toBeEnabled()
+    await waitsAt(spot)
+
+    // And now both close Sofa itself, and open it again together
+    const folders = first.map((sofa) => sofa.folder)
+    await Promise.all(first.map((sofa) => sofa.app.close()))
+    await expect.poll(() => Object.keys(films(tag))).toEqual([])
+    const second = await start(folders)
+    for (const { page } of second) await expect(page.getByRole('button', { name: 'I am ready' })).toBeEnabled()
+    await waitsAt(spot)
+    console.log('stopped at', spot, 'and carries on at', JSON.stringify(times()))
+  } finally {
+    stop()
+  }
+})
+
 test('two apps skip the opening, go back 15 seconds, and skip the ending', async ({ open, tag }) => {
   test.skip(!windowsOnly, 'presses the buttons with Windows functions')
   const long = film('Paper Birds - 08.mkv', 120, [['Opening', 0, 30], ['Part one', 30, 100], ['Ending', 100, 120]])
@@ -339,15 +386,21 @@ test('two apps skip the opening, go back 15 seconds, and skip the ending', async
     expect(Math.max(...after)).toBeLessThan(40)
     expect(Math.abs((after[0] ?? 0) - (after[1] ?? 99))).toBeLessThan(0.5)
 
-    // "Wait, what happened?"
+    // "Wait, what happened?" The buttons may sleep by now, and a click on the picture wakes them
+    at('Mia', 'M0', 'T250')
+    await a.page.waitForTimeout(400)
     at('Mia', 'M0', 'B43')
     await expect.poll(paused).toEqual([true, true])
     await a.page.waitForTimeout(800)
     const [spot = 0] = times()
-    at('Mia', 'M-119', 'B282')
+    at('Mia', 'M-119', 'B334')
     await expect.poll(() => Math.max(...times().map((time) => Math.abs(time - (spot - 15))))).toBeLessThan(0.6)
     console.log('stopped at', spot, 'and went back to', JSON.stringify(times()))
     await a.page.waitForTimeout(1000)
+    expect(paused()).toEqual([true, true])
+    at('Mia', 'M-151', 'B283') // 5 minute break
+    for (const { folder } of [a, b]) await expect.poll(() => readFileSync(join(folder, 'logs/sofa.log'), 'utf8')).toMatch(/"kind": ?"break", ?"data": ?\["start", ?300\]/)
+    await a.page.waitForTimeout(1500)
     expect(paused()).toEqual([true, true])
     at('Alex', 'M-180', 'B220') // carry on
     await expect.poll(paused).toEqual([false, false])

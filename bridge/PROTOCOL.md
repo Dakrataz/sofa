@@ -95,6 +95,19 @@ Signals the app uses:
 - `react` with 1 to 5: heart, laughing, surprised, crying, popcorn. On top of the film and in the waiting room. Version 0.1.0
   shows it only on top of the film.
 - `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`: why somebody paused. It can arrive before the pause.
+- `place` with seconds: where this person stopped in the film they have open. Only sent when somebody else in the room has the
+  same film open at 0:00. Without it, two friends who come back at the same moment both think the other one was there first, and
+  the film starts from the beginning. The first `place` counts. Everybody who also stopped somewhere in this film takes the room
+  there, but nobody who pressed "Start from the beginning".
+- `break` with `[what, seconds]`. Every app counts by itself, and starts when the server passes this on.
+  - `start`: a new break, only while the film is stopped.
+  - `more` with 60 or -60: how much longer it gets, not how long it is then. So two people at the same moment both count.
+  - `is` with what is left: for somebody who comes in during a break. Ignored by everybody who already counts.
+  - `back`: the one who stopped the film is back. Nothing starts by itself, also not at 0:00.
+  - "Short break" after an episode starts one of five minutes without a signal, because everybody has the same result.
+- `poke` with the name of a friend on the sofa, as the server knows it. They wobble for everybody.
+
+`place`, `break` and `poke` are new in 0.4.0. Older versions ignore them.
 
 ## Between the app and the film window
 
@@ -102,7 +115,7 @@ Both ways go through the connection to mpv that Syncplay already has. Never open
 
 - App → film: the command `film`. The bridge passes it on as `script-message-to sofa state <json>`.
 - Film → app: the script sends `script-message sofa-app <json>`, the app gets the event `film`:
-  `react` (1 to 5), `back`, `finish` (skipped an ending that nothing comes after), `card` (id of the button), `chat` (text), `language` (`kind`, and `lang` with `title`, or `off`).
+  `react` (1 to 5), `back`, `finish` (skipped an ending that nothing comes after), `card` (id of the button, also `less` and `more` for the break), `chat` (text), `language` (`kind`, and `lang` with `title`, or `off`).
 
 Play, pause, jumping, sound and full screen are not in this list. The script does them in mpv, and Syncplay notices, exactly
 as with mpv's own keys.

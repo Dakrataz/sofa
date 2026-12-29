@@ -14,6 +14,7 @@
     status: string
     tone: Tone
     older: boolean
+    canPoke: boolean
   }
   interface Props {
     seats: Seat[]
@@ -26,15 +27,25 @@
 <div class="sofa">
   <ul>
     {#each seats as seat, i (seat.id)}
+      {#snippet character()}
+        {#key seat.beat}
+          <Character look={seat.look} wears={seat.wears} pose={seat.pose} late={i * 0.9} width={112} height={138} shine />
+        {/key}
+      {/snippet}
       <li>
         <div class="tag">
           <div class="name">{seat.name}</div>
           <div class="status {seat.tone}">{seat.status}</div>
           {#if seat.older}<div class="status plain">{words.texts.status.older}</div>{/if}
         </div>
-        {#key seat.beat}
-          <Character look={seat.look} wears={seat.wears} pose={seat.pose} late={i * 0.9} width={112} height={138} shine />
-        {/key}
+        {#if seat.canPoke}
+          <button aria-label={words.texts.poke.label(seat.name)} onclick={() => window.sofa.poke(seat.id)}>
+            {@render character()}
+            <span aria-hidden="true">{words.texts.poke.short}</span>
+          </button>
+        {:else}
+          {@render character()}
+        {/if}
       </li>
     {/each}
   </ul>
@@ -96,6 +107,30 @@
   }
   .plain {
     color: var(--soft);
+  }
+  button {
+    position: relative;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 24px;
+    background: none;
+  }
+  /* Says what a click does, so nobody has to guess */
+  button span {
+    position: absolute;
+    left: 50%;
+    top: 46px;
+    padding: 3px 14px;
+    border-radius: 16px;
+    background: var(--yellow);
+    font-weight: 800;
+    transform: translateX(-50%);
+    opacity: 0;
+  }
+  button:hover span,
+  button:focus-visible span {
+    opacity: 1;
   }
   .couch {
     position: relative;

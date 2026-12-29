@@ -66,10 +66,20 @@ export const wornBy = (look: Look, wears: number): readonly Shape[] => (look.bun
 
 const face = 'M4 24 a20 20 0 1 0 40 0 a20 20 0 1 0 -40 0'
 
-/** 48 x 48. The first shape, one on top of it, and lines. */
-export const reactions: readonly { a: string; ac: string; b: string; bc: string; line?: string }[] = [
+/** 48 x 48. The first shape, one on top of it, sometimes more, and lines. */
+export const reactions: readonly { a: string; ac: string; b: string; bc: string; more?: readonly { d: string; colour: string }[]; line?: string }[] = [
   { a: 'M24 42 C4 28 4 8 15 7 C20 7 23 10 24 14 C25 10 28 7 33 7 C44 8 44 28 24 42 Z', ac: '#FF5D8F', b: 'M11 17 a5 5 0 0 1 5 -5', bc: '#FFC1D4' },
-  { a: face, ac: '#FFD23F', b: 'M12 26 H36 C35 37 13 37 12 26 Z', bc: '#D42F4B', line: 'M12 19 L18 16 M36 19 L30 16 M12 26 H36' },
+  {
+    a: face,
+    ac: '#FFD23F',
+    b: 'M11 26 C18 28 30 28 37 26 C37 36 31 41 24 41 C17 41 11 36 11 26 Z',
+    bc: '#8C1730',
+    more: [
+      { d: 'M11 26 C18 28 30 28 37 26 C37 27.6 36.8 29 36.4 30.3 C30 31.7 18 31.7 11.6 30.3 C11.2 29 11 27.6 11 26 Z', colour: '#FFFFFF' },
+      { d: 'M13 20 C13.6 27 12 34 6.5 34 C1 34 0 28 4 24.6 C7 22.4 10 21.4 13 20 Z M35 20 C34.4 27 36 34 41.5 34 C47 34 48 28 44 24.6 C41 22.4 38 21.4 35 20 Z', colour: '#3F7BFF' },
+    ],
+    line: 'M12 18 C13.5 12.5 18.5 12.5 20 18 M28 18 C29.5 12.5 34.5 12.5 36 18',
+  },
   { a: face, ac: '#FFD23F', b: 'M18 32 a6 7 0 1 0 12 0 a6 7 0 1 0 -12 0', bc: '#2A1226', line: 'M16 18 V20 M32 18 V20' },
   { a: face, ac: '#FFD23F', b: 'M11 25 h6 v15 a3 3 0 0 1 -6 0 Z M31 25 h6 v15 a3 3 0 0 1 -6 0 Z', bc: '#3F7BFF', line: 'M10 21 H18 M30 21 H38 M20 36 C22 33 26 33 28 36' },
   {
