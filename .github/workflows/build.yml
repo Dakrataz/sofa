@@ -77,6 +77,8 @@ jobs:
           sudo apt-get install -yqq xvfb desktop-file-utils libglib2.0-bin fuse3 >/dev/null
           # Other Linux systems don't have this lock of Ubuntu, and the AppImage is for them. The .deb brings its own key along
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns
+          # The player and its parts come from Ubuntu, sometimes slowly. Here they are only fetched, the test installs them
+          time timeout 600 sudo apt-get install -yq --download-only -o Acquire::Retries=5 -o Acquire::http::Timeout=20 "$PWD/../fresh/new/Sofa.deb" | tail -5
           xvfb-run -a npm run test:fresh
         if: runner.os == 'Linux'
         working-directory: app
