@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { german } from '../../src/shared/texts.de.ts'
+import { texts } from '../../src/shared/texts.ts'
 import { episodes } from './episodes.ts'
 import { expect, github, here, test, type Sofa } from './sofa.ts'
 
@@ -285,6 +286,51 @@ test('a break, a poke, and an invite to another room', async ({ open, room }) =>
   await shot(sofa, '9-invited')
   films.remove()
 })
+
+for (const language of ['en', 'de'] as const) {
+  test(`alone, and lonely (${language})`, async ({ open, room }) => {
+    const films = episodes(4, 5)
+    const t = language === 'de' ? german : texts
+    const sofa = await open({ settings: { language }, profile: { name: 'Alex', room: 'friday-anime', look: 3, wears: 1, theme: 1 } })
+    const { app, page, choose, sit } = sofa
+    const button = (name: string): ReturnType<Page['getByRole']> => page.getByRole('button', { name, exact: true })
+    const both = async (name: string, ...buttons: string[]): Promise<void> => {
+      for (const [w, h, end] of [[800, 560, '-small'], [1280, 800, '']] as const) {
+        await size(sofa, w, h)
+        for (const b of buttons) await expect(button(b), `${b} at ${w}`).toBeInViewport({ ratio: 1 })
+        await shot(sofa, `solo-${language}-${name}${end}`)
+      }
+    }
+    await both('0-with-friends', t.start.go, t.start.alone)
+    await sit('Alex', 'friday-anime', films.path(4))
+    await expect(page.getByText(t.room.lonely)).toBeVisible()
+    await both('1-lonely', t.button.ready)
+    await button(t.room.leave).click()
+    await button(t.start.alone).click()
+    await both('2-start', t.start.watch, t.start.friends)
+    await choose(films.path(4))
+    await page.getByRole('button', { name: /2160p|Harbour/ }).click()
+    await button(t.start.watch).click()
+    await expect(button(t.button.show)).toBeVisible()
+    await both('3-film', t.button.show)
+    room.play(false, 522)
+    room.members[0]?.press('back')
+    await expect(page.getByText(t.note.closedAlone)).toBeVisible()
+    await lightsChanged(page)
+    await both('4-back', t.start.watch, t.room.startOver)
+    await app.evaluate(({ app }) => app.emit('second-instance', {}, ['Sofa.exe', '--', 'sofa://room/cozy-otter-7k3f9-m2xq8'], ''))
+    await both('5-invited', t.invited.go, t.invited.stay)
+    await button(t.invited.stay).click()
+    await button(t.start.watch).click()
+    await expect(button(t.button.show)).toBeVisible()
+    room.play(true, 1420)
+    room.members[0]?.send({ event: 'ended' })
+    await expect(button(t.more.answers.more)).toBeVisible()
+    await lightsChanged(page)
+    await both('6-one-more', t.more.answers.more, t.more.answers.enough)
+    films.remove()
+  })
+}
 
 test('every screen in German', async ({ open, room }) => {
   const films = episodes(4)

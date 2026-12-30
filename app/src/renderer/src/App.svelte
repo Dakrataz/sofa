@@ -56,6 +56,7 @@
     app = state
     if (state.phase !== 'start' || !state.invited || !profile) return
     profile.room = invitedTo = state.invited
+    profile.solo = false
     window.sofa.answerInvite(false)
   }
 
@@ -121,9 +122,11 @@
       <ThemePicker {theme} disabled={app.phase === 'seating'} onpick={pickTheme} />
       <div class="tools">
         {#if inRoom}
-          <button class="link" onclick={() => window.sofa.leave()}>{words.texts.room.leave}</button>
-          <div class="where" title={app.room}>{words.texts.room.label(app.room)}</div>
-          <button class="pill" onclick={copy}><span aria-live="polite">{copied ? words.texts.room.copied : words.texts.room.copy}</span></button>
+          <button class="link" onclick={() => window.sofa.leave()}>{app.solo ? words.texts.problem.back : words.texts.room.leave}</button>
+          {#if !app.solo}
+            <div class="where" title={app.room}>{words.texts.room.label(app.room)}</div>
+            <button class="pill" onclick={copy}><span aria-live="polite">{copied ? words.texts.room.copied : words.texts.room.copy}</span></button>
+          {/if}
         {:else if newSofa}
           <div class="where" role="status">{words.texts.start.newSofa(newSofa)}</div>
           <button class="pill" onclick={() => window.sofa.openDownload()}>{words.texts.start.getIt}</button>
@@ -137,7 +140,7 @@
         {#if app.problem}
           <Problem code={app.problem} onchoose={choose} />
         {:else if inRoom && app.invited}
-          <Invited there={app.invited} here={app.room} />
+          <Invited there={app.invited} here={app.solo ? null : app.room} />
         {:else if inRoom}
           <WaitingRoom room={app} onchoose={choose} />
         {:else}

@@ -119,7 +119,9 @@ local function controls(S, act)
   hit(S, 'bar', 0, y, W, BAR, 0)
   local bubble = timeline(S, y + 14, act)
 
-  for i = 1, #art.reactions do
+  -- Who watches alone has nobody to show them to
+  local reactions = app.solo and 0 or #art.reactions
+  for i = 1, reactions do
     local x, tired = EDGE + (i - 1) * 56, not app.online or S.now < (S.react_until or 0)
     local on = hit(S, 'react' .. i, x, y + 78, 50, 50, 14, app.online and act.react(i) or nil)
     pen.box(x, y + 78, 50, 50, 14, on and not tired and art.plum_light or art.plum)
@@ -133,6 +135,7 @@ local function controls(S, act)
     { 'sub', words.subtitles, art.icons.subtitles, S.menu == 'sub', function() act.menu('sub') end },
     { 'sound', S.muted and words.muted or words.sound, S.muted and art.icons.muted or art.icons.sound, S.muted, act.mute },
   }
+  if app.solo then table.remove(tools, 2) end -- the chat
   local right = W - EDGE
   for _, t in ipairs(tools) do
     local w = math.max(70, pen.width(t[2], 14, pen.BOLD) + 16)
@@ -146,7 +149,7 @@ local function controls(S, act)
   end
 
   -- In the middle, or in a narrow window between the reactions and the buttons on the right
-  local middle = math.max(EDGE + #art.reactions * 56 + 104, math.min(W / 2, right - 104))
+  local middle = math.max(EDGE + reactions * 56 + 104, math.min(W / 2, right - 104))
   local dim = { alpha = act.can_move and 1 or 0.4 }
   for _, b in ipairs { { 'less', -102, '−10', -10 }, { 'more', 46, '+10', 10 } } do
     local x = middle + b[2]
@@ -251,7 +254,7 @@ local function menu(S, act)
   local first = (S.page - 1) * fits + 1
   local rows = math.min(fits, #options - first + 1)
   local w = 300
-  local h = 18 + 28 + 8 + (rows + (pages > 1 and 1 or 0)) * MENU_ROW + 20 + 14
+  local h = 18 + 28 + 8 + (rows + (pages > 1 and 1 or 0)) * MENU_ROW + (S.app.solo and 10 or 20 + 14)
   local x, y = W - EDGE - w, H - BAR - 10 - h
   hit(S, 'menu', x, y, w, h, 20)
   pen.box(x, y + 8, w, h, 20, art.night)
@@ -269,7 +272,7 @@ local function menu(S, act)
     row('option' .. i, o.label, o.on, function() act.choose(S.menu, o) end)
   end
   if pages > 1 then row('page', string.format(words.more, S.page, pages), false, function() S.page = S.page + 1 end) end
-  pen.text(words.onlyYou, x + 18, y + 8, 14, art.ink)
+  if not S.app.solo then pen.text(words.onlyYou, x + 18, y + 8, 14, art.ink) end
 end
 
 -- Text and buttons one below the other. Built twice: once to know the height, once to draw.
@@ -389,7 +392,7 @@ function screen.draw(S, width, height, act)
   if S.menu and awake then
     menu(S, act)
     side = 300
-  elseif S.chat_open then
+  elseif S.chat_open and not app.solo then
     chat(S, act, awake)
     side = 300
   end

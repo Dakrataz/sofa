@@ -138,7 +138,7 @@ function listen(): void {
   )
   answer(c.takeSeat, (value) => {
     const profile = tidyProfile(value)
-    if (!profile.name || !runner.hasVideo) return
+    if (!(profile.name || profile.solo) || !runner.hasVideo) return
     saveProfile(profile)
     runner.sit(profile)
   })

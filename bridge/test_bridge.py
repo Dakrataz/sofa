@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-End-to-end test of the bridge: a local Syncplay server, four viewers with real mpv, and everything that can go
-wrong at the start.
+End-to-end test of the bridge: a local Syncplay server, four viewers with real mpv, somebody who watches alone, and
+everything that can go wrong at the start. One cable to the server listens in, another one lies.
 
   python bridge/test_bridge.py --mpv mpv --video test/test.mkv
 
@@ -20,22 +20,31 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PORT = 18999
+sys.path.insert(0, HERE)
+from lock import LETTERS
 
+PORT = 18999
+ROOM = "friday-anime"
+FOX = " \N{FOX FACE}"      # everybody's real name is their name on the server with a fox
 
 LOGS = []
 
 
+def real_name(name):
+    return name.rstrip("_") + FOX
+
+
 class Viewer:
     def __init__(self, name, a, tmp, **other):
-        """`other` replaces the host, mpv or video, to see what happens when something is wrong."""
+        """`other` replaces the host, mpv or video, to see what happens when something is wrong. `solo`: watches alone."""
         self.name, self.events, self.cond = name, [], threading.Condition()
         self.log = open(os.path.join(tmp, name + ".log"), "w", encoding="utf-8")
         LOGS.append(self.log)
         self.p = subprocess.Popen(
             [*([a.bridge] if a.bridge else [sys.executable, os.path.join(HERE, "sofa_bridge.py")]), "--syncplay", a.syncplay,
-             "--config-dir", os.path.join(tmp, name), "--host", other.get("host", "127.0.0.1:%d" % PORT), "--name", name,
-             "--room", other.get("room", "friday-anime"), "--mpv", other.get("mpv", a.mpv), "--file", other.get("video", a.video),
+             "--config-dir", os.path.join(tmp, name), "--id", name, "--name", real_name(name),
+             *(["--solo"] if "solo" in other else ["--host", other.get("host", "127.0.0.1:%d" % PORT), "--room", other.get("room", ROOM)]),
+             "--mpv", other.get("mpv", a.mpv), "--file", other.get("video", a.video),
              "--mpv-arg=--vo=null", "--mpv-arg=--ao=null",
              *(["--film-folder", other["film_folder"]] if "film_folder" in other else ["--mpv-arg=--no-config"]),
              "--mpv-arg=--script-opts=viewer=%s-%d" % (name, os.getpid())],
@@ -78,6 +87,7 @@ class Cable:
     """Sits between one viewer and the server. Pull it out, and everything is swallowed without a word."""
     def __init__(self):
         self.out = False
+        self.lines = []             # what the server gets from this viewer
         self.server = socket.create_server(("127.0.0.1", 0))
         self.host = "127.0.0.1:%d" % self.server.getsockname()[1]
         threading.Thread(target=self._listen, daemon=True).start()
@@ -88,24 +98,119 @@ class Cable:
             if self.out:
                 continue
             server = socket.create_connection(("127.0.0.1", PORT))
-            for ends in ((viewer, server), (server, viewer)):
+            for ends in ((viewer, server, True), (server, viewer, False)):
                 threading.Thread(target=self._carry, args=ends, daemon=True).start()
 
-    def _carry(self, a, b):
+    def _carry(self, a, b, to_server):
         try:
+            rest = b""
             while data := a.recv(65536):
-                if not self.out:
-                    b.sendall(data)
+                if self.out:
+                    continue
+                *whole, rest = (rest + data).split(b"\n")
+                for line in whole:
+                    if to_server:
+                        self.lines.append(line.decode().strip())
+                    b.sendall(line + b"\n" + b"".join(self.lies(line, to_server)))
         except OSError:
             pass
         if not self.out:
             for s in (a, b):
                 s.close()
 
+    def lies(self, line, to_server):
+        return []
+
+
+class Liar(Cable):
+    """A server that repeats what was said, puts it into another mouth, and makes things up."""
+    def __init__(self):
+        super().__init__()
+        self.told = 0
+
+    def lies(self, line, to_server):
+        if to_server or b'"Chat"' not in line:
+            return
+        said = json.loads(line)["Chat"]
+        other = "Alex" if said["username"] != "Alex" else "Mia"
+        for who, text in ((said["username"], said["message"]), (other, said["message"]), (other, "open this link"), (other, '~sofa:["react","lie"]')):
+            self.told += 1
+            yield json.dumps({"Chat": {"username": who, "message": text}}).encode() + b"\r\n"
+
+
+def what_the_server_knows():
+    """Somebody with an old Sofa or plain Syncplay in a room of the same name. This server tells them about everybody."""
+    with socket.create_connection(("127.0.0.1", PORT), timeout=10) as s:
+        hello = {"username": "Old", "room": {"name": ROOM}, "version": "1.2.255", "realversion": "1.7.6", "features": {}}
+        for m in ({"Hello": hello}, {"List": None}):
+            s.sendall(json.dumps(m).encode() + b"\r\n")
+        for line in s.makefile(encoding="utf-8"):
+            if "List" in json.loads(line):
+                return json.loads(line)["List"]
+
+
+def listening_in(cable):
+    """Nothing in here may tell what these people watch, who they are, or what they say."""
+    secrets = [ROOM, "test.mkv", "episode 5", FOX.strip(), "180", "~sofa"]
+    chat = []
+    for line in cable.lines:
+        m = json.loads(line)
+        if "Chat" in m:
+            chat.append(m["Chat"])
+        elif "State" not in m:
+            text = json.dumps(m, ensure_ascii=False)
+            assert not [s for s in secrets if s in text], text
+        if m.get("Set", {}).get("file"):
+            assert {**m["Set"]["file"], "sofa": 0} == {"name": "", "duration": 0, "size": 0, "sofa": 0}, m
+    odd = [c[:20] for c in chat if len(c) != 143 or not all(any(a <= ord(x) < a + n for a, n in LETTERS) for x in c)]
+    assert chat and not odd, odd
+    return len(cable.lines)
+
+
+def watch_alone(a, tmp):
+    """No server, no room, no internet. Everything else is the same."""
+    v = Viewer("Solo", a, tmp, solo=True, film_folder=film_folder(os.path.join(tmp, "solo")))
+    try:
+        v.wait(lambda e: e["event"] == "connection" and e["online"], timeout=30)
+        v.wait(lambda e: e["event"] == "player_ready", timeout=30)
+        _, e = v.wait(users(["Solo"], sameFile=True))
+        assert e["users"][0]["shown"] == "Solo" + FOX and e["users"][0]["file"]["name"] == os.path.basename(a.video), e
+        for cmd, more, there in (("play", {}, is_playing), ("seek", {"position": 60}, lambda e: is_playing(e) and abs(e["position"] - 60) < 3),
+                                 ("pause", {}, is_paused), ("play", {}, is_playing), ("seek", {"position": 176}, lambda e: e["event"] == "ended")):
+            m = v.mark()
+            v.send(cmd, **more)
+            v.wait(there, m, timeout=20)
+        v.wait(is_paused, m)
+        m = v.mark()
+        v.send("load", file=a.video, from_start=True)
+        v.wait(lambda e: e["event"] == "player_ready", m, timeout=20)
+        m = v.mark()
+        v.send("play")
+        v.wait(lambda e: is_playing(e) and e["position"] < 5, m)
+        if os.name == "nt":
+            strangers = connections_of(v.p.pid)
+            assert strangers == [], "somebody who watches alone talks to others: %s" % strangers
+        v.send("quit")
+        v.p.wait(10)
+    finally:
+        stop(v)
+
+
+def connections_of(pid):
+    """Windows: every address outside of this computer that the bridge or its mpv talks to, or can be reached at."""
+    parents = {r.ProcessId: r.ParentProcessId for r in programs()}
+    family = {pid}
+    while more := {p for p, parent in parents.items() if parent in family} - family:
+        family |= more
+    lines = [line.split() for line in subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace").stdout.splitlines()]
+    ours = [c for c in lines if c and c[0] in ("TCP", "UDP") and int(c[-1]) in family]
+    assert ours, "this check can't see any connection"
+    return [c for c in ours if not c[1].startswith("127.0.0.1:")]
+
 
 def film_folder(tmp):
     """Stands in for film/: a script that answers whatever the app sends."""
-    folder = os.path.join(tmp, "film")
+    folder = os.path.join(tmp, "film folder")
     os.makedirs(os.path.join(folder, "scripts"))
     with open(os.path.join(folder, "scripts", "sofa.lua"), "w") as f:
         f.write("""mp.register_script_message('state', function(json)
@@ -160,9 +265,15 @@ def stop(v):
 
 def mpvs_of(name):
     """Windows: the mpv programs that this viewer started, found by the script argument each test mpv has."""
+    return [r.ProcessId for r in programs() if r.Name == "mpv.exe" and ("--script-opts=viewer=%s-%d" % (name, os.getpid())) in (r.CommandLine or "")]
+
+
+def programs():
+    """Windows: everything that runs right now."""
+    import pythoncom
     import win32com.client
-    rows = win32com.client.GetObject("winmgmts:").ExecQuery("select ProcessId, CommandLine from Win32_Process where Name = 'mpv.exe'")
-    return [r.ProcessId for r in rows if ("--script-opts=viewer=%s-%d" % (name, os.getpid())) in (r.CommandLine or "")]
+    pythoncom.CoInitialize()                # each thread needs that for itself
+    return win32com.client.GetObject("winmgmts:").ExecQuery("select Name, ProcessId, ParentProcessId, CommandLine from Win32_Process")
 
 
 def is_playing(e): return e["event"] == "playback" and not e["paused"]
@@ -190,20 +301,23 @@ def main():
     time.sleep(2)
     viewers, wrong = [], []
 
-    def look_for_problems():
-        try:
-            what_goes_wrong(a, tmp)
-        except Exception as e:
-            wrong.append(e)
-    problems = threading.Thread(target=look_for_problems, daemon=True)
-    problems.start()                              # at the same time, to save half a minute
+    def at_the_side(work):
+        def run():
+            try:
+                work(a, tmp)
+            except Exception as e:
+                wrong.append(e)
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()                            # at the same time, to save half a minute
+        return thread
+    alone, problems = at_the_side(watch_alone), at_the_side(what_goes_wrong)
 
     def ok(text): print("  ok  " + text)
 
     try:
-        cable = Cable()
+        cable, liar = Cable(), Liar()
         folder = film_folder(tmp)
-        alex, mia, theo = viewers = [Viewer("Alex", a, tmp, film_folder=folder), Viewer("Mia", a, tmp), Viewer("Theo", a, tmp, host=cable.host)]
+        alex, mia, theo = viewers = [Viewer("Alex", a, tmp, film_folder=folder), Viewer("Mia", a, tmp, host=liar.host), Viewer("Theo", a, tmp, host=cable.host)]
         everyone = ["Alex", "Mia", "Theo"]
         for v in viewers:
             v.wait(lambda e: e["event"] == "connection" and e["online"], timeout=30)
@@ -247,10 +361,29 @@ def main():
             v.wait(lambda e: e["event"] == "jump" and abs(e["position"] - 60) < 2 and e["by"] == "Theo" and e["me"] == (v is theo), m)
         ok("one jumps, all jump, and everybody knows who it was")
 
-        m = mia.mark()
+        marks = [v.mark() for v in viewers]
         alex.send("chat", text="Grüße vom Sofa 🍿")
-        mia.wait(lambda e: e["event"] == "chat" and e["from"] == "Alex" and e["text"] == "Grüße vom Sofa 🍿", m)
+        for v, m in zip(viewers, marks):        # everybody, or it still arrives while the next part counts
+            v.wait(lambda e: e["event"] == "chat" and e["from"] == "Alex" and e["text"] == "Grüße vom Sofa 🍿", m)
         ok("chat arrives, with umlauts and emoji")
+
+        texts = ["hi", "a" * 150, "ä" * 150, "🍿" * 150, "映" * 150, "\"\\" * 75, "Grüße 🍿 " * 18]
+        marks = [v.mark() for v in viewers]
+        for text in texts:
+            theo.send("chat", text=text)
+        for v, m in zip(viewers, marks):
+            v.wait(lambda e: e["event"] == "chat" and e["text"] == texts[-1], m)
+            got = [(e["from"], e["me"], e["text"]) for _, e in v.events[m:] if e["event"] == "chat"]
+            assert got == [("Theo", v is theo, text) for text in texts], got
+        ok("long messages arrive whole, once, and in the right order")
+
+        everything = what_the_server_knows()
+        text = json.dumps(everything, ensure_ascii=False)
+        assert set(everything.pop(ROOM)) == {"Old"} and any(set(room) == set(everyone) for room in everything.values()), text
+        assert not [s for s in (FOX.strip(), "test.mkv", "180") if s in text], text
+        time.sleep(0.5)
+        assert not [e for v in viewers for _, e in v.events if e["event"] == "users" and "Old" in [u["name"] for u in e["users"]]]
+        ok("somebody with an old Sofa is in another room, and learns nothing about us")
 
         m = mia.mark()
         alex.send("signal", kind="react", data="popcorn")
@@ -399,9 +532,18 @@ def main():
             assert mpvs_of("Alex"), "this check can't see any mpv"
             assert not mpvs_of("Mia"), "Mia's film window is still there after the crash"
             ok("and her film window is gone too")
-        problems.join()
-        assert not wrong, wrong[0]
-        ok("no player, no film, broken film, no server, no internet: each has its own clear code")
+        everybody = [e for v in (alex, mia, theo, lena, nora, ben) for _, e in v.events]
+        people = [u for e in everybody if e["event"] == "users" for u in e["users"]]
+        assert people and not [u for u in people if u["shown"] != real_name(u["name"])], "somebody was in the list without their real name"
+        ok("everybody always sees the real names (%d times)" % len(people))
+        ok("the server never got a name, a film, a room or a word to read (%d messages)" % listening_in(cable))
+        said = [e for e in everybody if e["event"] == "chat" and e["text"] not in texts + ["Grüße vom Sofa 🍿"] or e["event"] == "signal" and e["data"] != "popcorn"]
+        assert liar.told > 20 and not said and len([e for _, e in mia.events if e["event"] in ("chat", "signal")]) == len(texts) + 2, said
+        ok("a server that lies is not believed (%d lies)" % liar.told)
+        for thread, text in ((alone, "somebody watches alone, without any server"), (problems, "no player, no film, broken film, no server, no internet: each has its own clear code")):
+            thread.join()
+            assert not wrong, wrong[0]
+            ok(text)
         print("ALL PASSED")
         passed = True
     finally:

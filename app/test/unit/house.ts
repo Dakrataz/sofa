@@ -11,6 +11,9 @@ export const video = (episode: number | null, next: string | null): MyVideo => (
   fileName: file(episode), path: `C:/films/${file(episode)}`, duration: LENGTH, place: null, next, video: () => ({ title: 'Paper Birds', episode: '', details: '' }),
 })
 
+/** The name on the server. Nobody may ever see it */
+export const idOf = (name: string): string => `made-up-${name.length}${name.charCodeAt(0)}${name.charCodeAt(1)}`
+
 const NEW = ['vote', 'place', 'break', 'poke']
 
 export interface Seat {
@@ -43,11 +46,11 @@ export class House {
     this.random = random
   }
 
-  join(name: string, { has = true, old = false, episode = 4 as number | null, place = null as number | null } = {}): void {
-    const profile = { name, room: 'friday', look: 0, wears: 0, theme: 0, light: false, language: null }
+  join(name: string, { has = true, old = false, episode = 4 as number | null, place = null as number | null, solo = false } = {}): void {
+    const profile = { name, room: 'friday', solo, look: 0, wears: 0, theme: 0, light: false, language: null }
     const seat: Seat = {
-      state: { ...emptyRoom(profile), session: `s${name}`, version: old ? '0.3.0' : '0.4.0' }, has, old, inbox: [], busy: [], counts: 0, calls: 0, result: null,
-      user: { name, me: false, ready: false, file: { name: file(episode), duration: LENGTH }, sameFile: true },
+      state: { ...emptyRoom(profile), session: `s${name}`, version: old ? '0.3.0' : '1.0.0' }, has, old, inbox: [], busy: [], counts: 0, calls: 0, result: null,
+      user: { name: idOf(name), shown: name, me: false, ready: false, file: { name: file(episode), duration: LENGTH }, sameFile: true },
     }
     this.seats.set(name, seat)
     const mine = { ...video(episode, null), place }
@@ -58,7 +61,7 @@ export class House {
   }
   users(): void {
     for (const [name, { inbox }] of this.seats) {
-      inbox.push({ type: 'bridge', event: { event: 'users', users: [...this.seats.values()].map(({ user }) => ({ ...user, me: user.name === name })) } })
+      inbox.push({ type: 'bridge', event: { event: 'users', users: [...this.seats.values()].map(({ user }) => ({ ...user, me: user.name === idOf(name) })) } })
     }
   }
   all(event: BridgeEvent): void {
@@ -91,7 +94,7 @@ export class House {
     if (c.cmd === 'signal') {
       const data = seat.old && c.kind === 'look' ? (c.data as unknown[]).slice(0, 10) : c.data
       if (seat.old && NEW.includes(c.kind)) return
-      for (const [to, { inbox, old }] of this.seats) if (!old || !NEW.includes(c.kind)) inbox.push({ type: 'bridge', event: { event: 'signal', from: name, me: to === name, kind: c.kind, data } })
+      for (const [to, { inbox, old }] of this.seats) if (!old || !NEW.includes(c.kind)) inbox.push({ type: 'bridge', event: { event: 'signal', from: idOf(name), me: to === name, kind: c.kind, data } })
     }
     if (c.cmd === 'ready') {
       seat.user = { ...seat.user, ready: c.value }
@@ -101,10 +104,10 @@ export class House {
       if (c.cmd === 'seek') {
         this.position = c.position
         this.jumps.push(c.position)
-        for (const [to, { inbox }] of this.seats) inbox.push({ type: 'bridge', event: { event: 'jump', position: c.position, by: name, me: to === name } })
+        for (const [to, { inbox }] of this.seats) inbox.push({ type: 'bridge', event: { event: 'jump', position: c.position, by: idOf(name), me: to === name } })
       } else {
         this.paused = c.cmd === 'pause'
-        for (const [to, { inbox }] of this.seats) inbox.push({ type: 'bridge', event: { event: 'pause', paused: this.paused, by: name, me: to === name, position: this.position } })
+        for (const [to, { inbox }] of this.seats) inbox.push({ type: 'bridge', event: { event: 'pause', paused: this.paused, by: idOf(name), me: to === name, position: this.position } })
       }
       this.all({ event: 'playback', paused: this.paused, position: this.position })
     }
@@ -151,14 +154,14 @@ export class House {
   end(who = [...this.seats.keys()][0] ?? ''): this {
     this.position = LENGTH
     this.paused = true
-    this.all({ event: 'pause', paused: true, by: who, me: false, position: LENGTH })
+    this.all({ event: 'pause', paused: true, by: idOf(who), me: false, position: LENGTH })
     this.all({ event: 'playback', paused: true, position: LENGTH })
     this.seats.get(who)?.inbox.push({ type: 'bridge', event: { event: 'ended' } })
     return this
   }
   gone(name: string, reason: 'left' | 'lost'): void {
     this.seats.delete(name)
-    this.all({ event: 'user_gone', name, reason })
+    this.all({ event: 'user_gone', name: idOf(name), reason })
     this.users()
   }
   card(name: string): More | null {

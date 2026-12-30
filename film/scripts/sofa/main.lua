@@ -172,7 +172,7 @@ local function bind(keys, on)
 end
 
 local function type_now(on)
-  if S.typing == on then return end
+  if S.typing == on or on and S.app.solo then return end
   S.typing, S.focus = on, nil
   if on then S.chat_open, S.menu = true, nil end
   bind(on and normal_keys or typing_keys, false)

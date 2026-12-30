@@ -10,9 +10,14 @@ const english = {
 
   start: {
     title: 'What are we watching?',
+    titleAlone: 'What are you watching?',
+    who: 'Who is watching?',
+    friends: 'With friends',
+    alone: 'Just me',
     name: 'Your name',
     room: 'Room',
     newRoom: 'New room',
+    easy: 'Easy to guess. "New room" makes a secret one.',
     look: 'Who are you on the sofa?',
     looks: ['Long pink hair', 'Short brown hair', 'Curly blond hair', 'Blue hair in a bun', 'Red cap'],
     wear: 'Put something on',
@@ -24,6 +29,7 @@ const english = {
     film: (title: string, episode: string | null) =>
       episode ? `${title}, ${episode.charAt(0).toLowerCase()}${episode.slice(1)}` : title,
     go: 'Take a seat',
+    watch: 'Watch now',
     going: 'One moment',
     thatIsYou: 'That is you',
     you: 'You',
@@ -32,6 +38,7 @@ const english = {
     hint: {
       stays: 'The video stays on your computer.',
       sameFile: 'Your friends need the same file on their computer.',
+      alone: 'Nobody else is there, and you need no internet.',
       noVideo: 'Pick your video first.',
       noName: 'Tell us your name first.',
       unreadable: 'This video does not open. Try another one.',
@@ -69,6 +76,7 @@ const english = {
     startOver: 'Start from the beginning',
     running: 'The film is already running.',
     filmOpen: 'The film is open in its own window.',
+    lonely: 'Only you are here right now. Your friends need Sofa 1.0 or newer.',
   },
 
   button: {
@@ -96,6 +104,7 @@ const english = {
   note: {
     ended: 'That was it! What is next?',
     closed: 'You closed the film. It is stopped for everyone.',
+    closedAlone: 'Your film waits for you here.',
     left: (name: string) => `${name} left.`,
     lost: (name: string) => `${name} lost connection.`,
     offline: 'Lost the connection. Trying again.',
@@ -127,6 +136,8 @@ const english = {
   invited: {
     title: 'Go to the other room?',
     text: (there: string, here: string) => `You are invited to "${there}". Right now you are in "${here}".`,
+    titleAlone: 'Go to your friends?',
+    textAlone: (there: string) => `You are invited to "${there}".`,
     go: 'Go there',
     stay: 'Stay here',
   },

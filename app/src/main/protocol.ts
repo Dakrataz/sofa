@@ -2,7 +2,10 @@
 import type { FilmState } from '../shared/types.ts'
 
 export interface BridgeUser {
+  /** made up, for the server */
   name: string
+  /** the real one. Null for somebody who came into this room without its key, which no Sofa does */
+  shown: string | null
   me: boolean
   ready: boolean
   file: { name: string; duration: number } | null

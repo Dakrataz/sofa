@@ -13,6 +13,7 @@ interface and listens in on a few of its functions.
 import argparse
 import json
 import os
+import secrets
 import shutil
 import sys
 import threading
@@ -44,16 +45,23 @@ def parse_args():
     p.add_argument("--syncplay", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vendor", "syncplay"),
                    help="folder of the Syncplay source, version 1.7.6")
     p.add_argument("--config-dir", required=True, help="own settings folder, so a normal Syncplay install is not touched")
-    p.add_argument("--host", required=True, help="server:port, such as syncplay.pl:8997")
+    p.add_argument("--host", help="server:port, such as syncplay.pl:8997")
     p.add_argument("--password", default=None)
-    p.add_argument("--name", required=True)
-    p.add_argument("--room", required=True)
+    p.add_argument("--name", required=True, help="the name friends see. The server only gets a made-up one")
+    p.add_argument("--id", default="s" + secrets.token_hex(6), help="the made-up name. Tests choose it themselves")
+    p.add_argument("--room", help="its name is the key for everything that goes through the server")
+    p.add_argument("--solo", action="store_true", help="watch alone: no server, no room, and nothing leaves this computer")
     p.add_argument("--mpv", required=True, help="path of the mpv program")
     p.add_argument("--file", required=True, help="the video")
     p.add_argument("--film-folder", help="our mpv folder: its script draws chat and cards, so Syncplay draws nothing")
     p.add_argument("--hidden", action="store_true", help="keep the film out of sight and silent until the window command")
     p.add_argument("--mpv-arg", action="append", default=[], help="extra mpv option, can be repeated: --mpv-arg=--fs")
-    return p.parse_args()
+    args = p.parse_args()
+    if args.solo:
+        args.host, args.room = "127.0.0.1:1", "solo"       # the port follows in serve_myself
+    elif not (args.host and args.room):
+        p.error("--host and --room are missing, or --solo")
+    return args
 
 
 def write_settings(folder, own_drawing):
@@ -119,6 +127,10 @@ def main():
     from syncplay.ui.consoleUI import ConsoleUI
     from syncplay.ui.ConfigurationGetter import ConfigurationGetter
 
+    lock = None
+    if not args.solo:
+        from lock import Lock
+        lock = Lock(args.room, args.name)
     settings = write_settings(args.config_dir, bool(args.film_folder))
     ConfigurationGetter._getConfigurationFilePath = lambda self: settings
 
@@ -153,6 +165,7 @@ def main():
                     same = user is currentUser or bool(currentUser.isFileSame(user.file))
                 users.append({
                     "name": user.username,
+                    "shown": lock.names.get(user.username) if lock else args.name,
                     "me": user is currentUser,
                     "ready": bool(user.isReady()),
                     "file": {"name": user.file["name"], "duration": user.file["duration"]} if user.file else None,
@@ -163,7 +176,7 @@ def main():
     bridge_ui = BridgeUI()
     ui.getUi = lambda graphical=True, passedBar=None: bridge_ui
 
-    argv = ["sofa-bridge", "--no-gui", "--no-store", "--host", args.host, "--name", args.name,
+    argv = ["sofa-bridge", "--no-gui", "--no-store", "--host", args.host, "--name", args.id,
             "--room", args.room, "--player-path", args.mpv]
     if args.password:
         argv += ["--password", args.password]
@@ -176,12 +189,29 @@ def main():
 
     def add_client(self, client):
         original_add_client(self, client)
+        if lock:
+            from syncplay.protocols import SyncClientProtocol
+            lock.install(client, SyncClientProtocol)
+        else:
+            serve_myself(client)
         listen_in(client, constants, args.hidden, bool(args.film_folder))
 
     BridgeUI.addClient = add_client
 
     from syncplay.clientManager import SyncplayClientManager
     SyncplayClientManager().run()
+
+
+def serve_myself(client):
+    """Syncplay only works with a server. Somebody who watches alone gets one in here, that only this computer can reach."""
+    from syncplay.messages import setLanguage
+    from syncplay.server import SyncFactory
+    from twisted.internet import reactor
+    server = SyncFactory()
+    setLanguage("en")                       # the server takes the language of the computer, and the log would change with it
+    port = reactor.listenTCP(0, server, interface="127.0.0.1").getHost().port
+    start = client.start
+    client.start = lambda host, _: start(host, port)
 
 
 def screen_at(point):

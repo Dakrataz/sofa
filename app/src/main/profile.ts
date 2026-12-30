@@ -19,6 +19,7 @@ export function tidyProfile(value: unknown): Profile {
   return {
     name: typeof p['name'] === 'string' ? p['name'].trim().slice(0, NAME_MAX).trim() : '',
     room: (typeof p['room'] === 'string' && tidyRoom(p['room'])) || freshRoom(),
+    solo: p['solo'] === true,
     look: oneOf(LOOK_COUNT, p['look']),
     wears: oneOf(WEAR_COUNT, p['wears']),
     theme: oneOf(THEME_COUNT, p['theme']),

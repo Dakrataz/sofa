@@ -9,9 +9,14 @@ export const german: Texts = {
 
   start: {
     title: 'Was schauen wir?',
+    titleAlone: 'Was schaust du?',
+    who: 'Wer schaut?',
+    friends: 'Mit Freunden',
+    alone: 'Nur ich',
     name: 'Dein Name',
     room: 'Raum',
     newRoom: 'Neuer Raum',
+    easy: 'Leicht zu erraten. „Neuer Raum“ macht einen geheimen.',
     look: 'Wer bist du auf dem Sofa?',
     looks: ['Lange rosa Haare', 'Kurze braune Haare', 'Blonde Locken', 'Blaue Haare mit Dutt', 'Rote Kappe'],
     wear: 'Zieh etwas an',
@@ -21,6 +26,7 @@ export const german: Texts = {
     looking: 'Wir schauen dein Video an',
     film: (title, episode) => (episode ? `${title}, ${episode}` : title),
     go: 'Platz nehmen',
+    watch: 'Jetzt schauen',
     going: 'Einen Moment',
     thatIsYou: 'Das bist du',
     you: 'Du',
@@ -29,6 +35,7 @@ export const german: Texts = {
     hint: {
       stays: 'Das Video bleibt auf deinem Computer.',
       sameFile: 'Deine Freunde brauchen die gleiche Datei auf ihrem Computer.',
+      alone: 'Niemand sonst ist da, und du brauchst kein Internet.',
       noVideo: 'Such zuerst dein Video aus.',
       noName: 'Sag uns zuerst deinen Namen.',
       unreadable: 'Dieses Video geht nicht auf. Nimm ein anderes.',
@@ -65,6 +72,7 @@ export const german: Texts = {
     startOver: 'Von vorne anfangen',
     running: 'Der Film läuft schon.',
     filmOpen: 'Der Film ist in seinem eigenen Fenster offen.',
+    lonely: 'Gerade bist nur du hier. Deine Freunde brauchen Sofa 1.0 oder neuer.',
   },
 
   button: {
@@ -92,6 +100,7 @@ export const german: Texts = {
   note: {
     ended: 'Das war’s! Was kommt als Nächstes?',
     closed: 'Du hast den Film zugemacht. Er ist für alle angehalten.',
+    closedAlone: 'Dein Film wartet hier auf dich.',
     left: (name) => `${name} ist gegangen.`,
     lost: (name) => `${name} hat keine Verbindung mehr.`,
     offline: 'Keine Verbindung. Wir versuchen es weiter.',
@@ -120,6 +129,8 @@ export const german: Texts = {
   invited: {
     title: 'In den anderen Raum gehen?',
     text: (there, here) => `Du bist in „${there}“ eingeladen. Gerade bist du in „${here}“.`,
+    titleAlone: 'Zu deinen Freunden gehen?',
+    textAlone: (there) => `Du bist in „${there}“ eingeladen.`,
     go: 'Dorthin gehen',
     stay: 'Hier bleiben',
   },

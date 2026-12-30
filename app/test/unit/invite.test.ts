@@ -4,7 +4,7 @@ import { desktopFile, roomIn } from '../../src/main/links.ts'
 import { emptyRoom, step, view, type Effect, type Input, type RoomState } from '../../src/main/room.ts'
 import { invite, readInvite, readLink, tidyRoom } from '../../src/shared/rooms.ts'
 
-const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false, language: null }
+const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', solo: false, look: 0, wears: 0, theme: 0, light: false, language: null }
 
 describe('the link', () => {
   it('brings everybody into the same room, whatever it is called', () => {
@@ -23,7 +23,7 @@ describe('the link', () => {
   })
   it('only ever gives a tidy name of a room', () => {
     expect(readLink('sofa://room/%0A%0D%00Evil%20%20Room')).toBe('evil-room')
-    expect(readLink(`sofa://room/${'x'.repeat(5000)}`)).toHaveLength(24)
+    expect(readLink(`sofa://room/${'x'.repeat(5000)}`)).toHaveLength(32)
     for (const nothing of ['sofa://room/', 'sofa://room/%20', 'sofa://room/%E0%A4%A', 'sofa://other/x', 'sofa:room/x', 'https://dakrataz.github.io/sofa/', 'https://example.org/sofa/#x', 'x sofa://room/y', '']) expect(readLink(nothing)).toBeNull()
   })
   it('is found between the things that a program starts with', () => {

@@ -16,9 +16,11 @@ send hearts right on top of the film.
 - **Best quality.** Everybody plays their own copy of the file. Nothing is streamed or squeezed, so 4K, HDR and
   surround sound stay as they are.
 - **Big, simple buttons.** No accounts, nothing to set up.
+- **Nobody listens in.** Your names, the chat and what you watch are locked before they leave your computer. Only your friends can
+  open them, not even the server where you all meet. [More about that](#what-can-the-server-see)
+- **Also just for you.** No friends around tonight? Choose **Just me**, and the same player is yours, without the internet.
 - **English and German.** Sofa takes the language of your computer. The gear at the top right changes it.
-- **Your video stays on your computer.** Only your name, the room, the chat, and the name, length and size of your
-  video go through the server where you all meet.
+- **Your video stays on your computer.** It is never sent anywhere.
 
 ## Install it
 
@@ -61,7 +63,7 @@ sofa: click to put one on. The round pictures at the top change the room.
 ### 2. Invite your friends
 
 Click **Copy invite** and send it to your friends. They click on the link, then on **Open Sofa**, and the room is already filled in.
-Who doesn't have Sofa yet finds the download on the same page.
+Who doesn't have Sofa yet finds the download on the same page. **Everybody needs Sofa 1.0 or newer.**
 
 The link never puts anybody into a room by itself: everybody still picks a video and takes a seat. It also works by hand: open
 Sofa and paste the whole message into **Room**.
@@ -109,10 +111,21 @@ You can also just stop. Next time, Sofa carries on where you were, also when all
 
 <img src="docs/pictures/one-more.png" width="700" alt="The waiting room after an episode asks: One more? Episode 5 is ready. Theo doesn't have it yet.">
 
+## Watch alone
+
+Choose **Just me** at the top right of the start screen, drop your video into the box and press **Watch now**. A few seconds later
+the film is there.
+
+It is the same player with the same big buttons, only without the chat and the reactions. Sofa still knows where you stopped,
+remembers your languages, skips the opening and offers the next episode. Nothing goes through a server, and you need no internet.
+
+<img src="docs/pictures/alone.png" width="700" alt="The start screen for one person: no name and no room, only five characters, a box for the video, and the button Watch now">
+
 ## If something is wrong
 
 | What you see | What helps |
 |---|---|
+| **"Only you are here right now"**, but your friends are there too | Compare the name of the room, every letter counts. And all of you need Sofa 1.0 or newer: older ones can't open the new lock, so they sit in another room. |
 | **"Different file"** in the waiting room | Your files are not the same. Send each other the exact same one. |
 | **"Nobody answers"** | The meeting place on the internet has a break. Try again in a few minutes. |
 | **"The film player is missing"** (Linux) | Install **mpv** from your software store, then press "Try again". |
@@ -121,16 +134,29 @@ You can also just stop. Next time, Sofa carries on where you were, also when all
 | Somebody lost connection | The film stops for everyone after about 13 seconds. Wait for them, or watch without them. |
 | Anything else | Click the gear, then **Save a report**, and [send it to us](../../issues). It lies in your downloads and contains no names, no room, no chat and no titles. |
 
-**Good to know:** anybody who knows the name of your room can come in. "New room" makes one that nobody guesses.
+## What can the server see?
 
-**Is "One more?" really secret?** Sofa never shows and never saves who picked what. But when there are only two of you, it is easy
-to guess. And the answers go through the server where you all meet, like the chat.
+You all meet on a public [Syncplay](https://syncplay.pl) server. It belongs to neither you nor us, so Sofa tells it as little as possible.
+
+| The server can't read | The server still sees |
+|---|---|
+| your names | that somebody is there: a made-up name, new every time, and your internet address |
+| the name of your room | how many of you are in the same room, and when |
+| the name, length and size of your video | where the film is, whether it runs or stands still, and who is ready |
+| the chat, reactions, reasons and answers | how often something is sent, and roughly how long it is |
+
+**The name of the room is the key.** Who knows it can come in and read everything, so send the invite only to your friends. "New room"
+makes a name that nobody can guess. A name of your own works too, but "friday-anime" can be found by trying, and Sofa tells you so.
+
+**Is "One more?" really secret?** Sofa never shows and never saves who picked what, and the server can't read it. But when there are
+only two of you, it is easy to guess.
 
 **What does the invite page know?** The page lies on GitHub, so GitHub sees that somebody opened it. The name of the room is in the
 part of the link that browsers keep to themselves.
 
 **New versions:** when Sofa starts, it asks GitHub whether there is a newer one and tells you. It sends nothing about you or
-your videos. Best is when all of you have the same version: who has an older one gets a small "Older Sofa" under the name.
+your videos, and without internet it simply doesn't ask. Best is when all of you have the same version: who has an older one gets a
+small "Older Sofa" under the name. Versions before 1.0 can't meet newer ones at all.
 
 ## For developers
 
@@ -141,7 +167,7 @@ everybody together.
 ```
 Electron + Svelte 5        start screen and waiting room
       | JSON lines
-bridge/sofa_bridge.py      runs Syncplay without its window
+bridge/sofa_bridge.py      runs Syncplay without its window, and locks what the server does not need
       |
 Syncplay (unmodified)      syncing, rooms, chat, public servers
       | mpv IPC
@@ -178,7 +204,7 @@ npm run test:installed # two packed apps in one room. Windows only
 
 [bridge/PROTOCOL.md](bridge/PROTOCOL.md) explains how the app talks to the bridge.
 
-**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v0.4.0`. GitHub builds the
+**A new version:** raise `version` in `app/package.json`, commit, then push a tag such as `v1.0.0`. GitHub builds the
 files for Windows and Linux, installs and opens them once, and prepares a draft under "Releases". Look at it and press "Publish
 release". The folder [docs](docs) is the page behind the invites, on GitHub Pages.
 

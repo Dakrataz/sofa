@@ -1,21 +1,17 @@
-## New in 0.4.0
+## New in 1.0
 
-- **Invite with one click.** The invite is a link now. Your friends click on it, then on "Open Sofa", and the room is already filled
-  in. Who doesn't have Sofa yet finds the download there. It works on Windows and Linux. With the AppImage, open Sofa once first.
-- **A break with a countdown.** Pause, then choose 5 or 10 minutes. Everybody sees how long it still takes, and everybody can make it
-  a minute longer or shorter. "Short break" after an episode counts down too. The film never starts by itself.
-- **Poke a friend.** Click on them in the waiting room. They wobble, and their Sofa blinks in the taskbar.
-- **"Off" is now the first one in the list of subtitles**, so nobody has to look for it behind many languages.
-- **A new laughing face**, with tears in its eyes.
+- **Nobody listens in.** Your names, the chat, the reactions, your answers, the name of your room and what you watch are locked before
+  they leave your computer. Only your friends can open them, the server where you all meet can't. There is nothing to press.
+- **Watch alone.** Choose "Just me" on the start screen. No name, no room and no internet, only you and the film, with the same big
+  buttons. Sofa knows where you stopped and offers the next episode.
+- **Rooms nobody can guess.** "New room" makes longer names now, because the name of the room is the key. Your own names still work,
+  and Sofa tells you when one is easy to guess.
 
-## Repaired
+**Please update together, all of you.** The lock is new, so Sofa 1.0 and older versions can't meet: you would sit in two different rooms.
+Your name, your character and your room stay as they are.
 
-- **The film started from the beginning again** after you left and came back. That happened when all of you closed the film or Sofa at
-  about the same time, and always during the first 30 seconds. Now it carries on where you stopped.
-- Long German sentences no longer stick out of the card in small film windows.
-
-**Please update together.** Sofa 0.4.0 also works with older versions, but friends with an older one don't see the countdown and can't
-be poked, and with them the film can still start from the beginning when you all come back at the same moment.
+The server still sees that somebody is there, from which internet address, where the film is, whether it runs and who is ready.
+[What can the server see?](https://github.com/Dakrataz/sofa#what-can-the-server-see)
 
 ## Which file do I need?
 

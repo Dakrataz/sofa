@@ -8,7 +8,7 @@ import { emptyRoom, step, view, type Effect, type Input, type MyVideo, type Room
 
 const FILE = 'Harbour of Paper Birds - 04.mkv'
 const video = (fileName = FILE): MyVideo => ({ fileName, path: `C:/films/${fileName}`, duration: 1420, place: null, next: null, video: () => ({ title: 'Harbour of Paper Birds', episode: 'Episode 4', details: '4K HDR, 23:40, untouched quality' }) })
-const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', look: 0, wears: 0, theme: 0, light: false, language: null }
+const profile = { name: 'Alex', room: 'cozy-otter-7k3f9', solo: false, look: 0, wears: 0, theme: 0, light: false, language: null }
 
 let s: RoomState
 let effects: Effect[]
@@ -23,7 +23,7 @@ const did = (what: Effect['do'], list = effects): boolean => list.some((e) => e.
 const status = (name: string): string | undefined => view(s).people.find((p) => p.name === name)?.status
 
 const user = (name: string, more: Partial<BridgeUser> = {}): BridgeUser => ({
-  name, me: name.startsWith('Alex'), ready: false, file: { name: FILE, duration: 1420 }, sameFile: true, ...more,
+  name, shown: name.replace(/_+$/, ''), me: name.startsWith('Alex'), ready: false, file: { name: FILE, duration: 1420 }, sameFile: true, ...more,
 })
 const signal = (from: string, kind: string, data: unknown = null): Effect[] =>
   bridge({ event: 'signal', from, me: from.startsWith('Alex'), kind, data })

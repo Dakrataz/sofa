@@ -34,14 +34,17 @@ def ask_for_film():
 
 def report(name, bridge):
     """Reads everything a bridge says and prints what matters to a person."""
+    names = {}
     for line in bridge.stdout:
         e = json.loads(line)
+        if e["event"] == "users":
+            names.update((u["name"], u["shown"]) for u in e["users"])
         if e["event"] == "player_ready":
             print(name + ": film is loaded")
         elif e["event"] == "connection":
             print(name + (": connected" if e["online"] else ": disconnected"))
         elif e["event"] == "user_gone":
-            print("%s sees: %s %s" % (name, e["name"], "left" if e["reason"] == "left" else "lost connection"))
+            print("%s sees: %s %s" % (name, names.get(e["name"]), "left" if e["reason"] == "left" else "lost connection"))
         elif e["event"] == "log" and e.get("critical"):
             print(name + ": " + e["text"])
 

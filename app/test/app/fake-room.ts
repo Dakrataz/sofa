@@ -5,6 +5,8 @@ import type { BridgeCommand, BridgeEvent, BridgeUser } from '../../src/main/prot
 import type { FilmState } from '../../src/shared/types.ts'
 
 export class Member {
+  /** what the server calls them. Nobody may ever see it */
+  id = `made-up-${Math.random().toString(36).slice(2, 7)}`
   name = ''
   room = ''
   file: string | null = null
@@ -56,20 +58,20 @@ export class FakeRoom {
   /** a friend without an app */
   friend(name: string, file: string | null, ready = false): Member {
     const m = new Member(null)
-    Object.assign(m, { name: this.#freeName(name), file, ready })
+    Object.assign(m, { name, file, ready })
     this.members.push(m)
     this.update()
     return m
   }
   signal(from: Member, kind: string, data: unknown = null): void {
-    for (const m of this.members) m.send({ event: 'signal', from: from.name, me: m === from, kind, data })
+    for (const m of this.members) m.send({ event: 'signal', from: from.id, me: m === from, kind, data })
   }
   update(): void {
     for (const me of this.members) {
       const users = this.members.map((u): BridgeUser => {
         const file = u.file === null ? null : { name: u.file, duration: this.#length(u) }
         const sameFile = file && me.file ? file.name === me.file && Math.abs(file.duration - this.#length(me)) < 2.5 : null
-        return { name: u.name, me: u === me, ready: u.ready, file, sameFile }
+        return { name: u.id, shown: u.name, me: u === me, ready: u.ready, file, sameFile }
       })
       me.send({ event: 'users', users })
     }
@@ -79,23 +81,19 @@ export class FakeRoom {
     this.paused = paused
     this.position = position
     for (const m of this.members) {
-      if (changed) m.send({ event: 'pause', paused, by: by?.name ?? null, me: m === by, position })
+      if (changed) m.send({ event: 'pause', paused, by: by?.id ?? null, me: m === by, position })
       m.send({ event: 'playback', paused, position })
     }
   }
   gone(who: Member, reason: 'left' | 'lost'): void {
     this.members = this.members.filter((m) => m !== who)
-    for (const m of this.members) m.send({ event: 'user_gone', name: who.name, reason })
+    for (const m of this.members) m.send({ event: 'user_gone', name: who.id, reason })
     this.update()
     this.play(true, this.position, who)
   }
 
   #length = (m: Member): number => (m.file && this.durations[m.file]) || m.duration
 
-  /** the server renames the second "Alex" to "Alex_" */
-  #freeName(name: string): string {
-    return this.members.some((m) => m.name === name) ? this.#freeName(`${name}_`) : name
-  }
   #loaded(me: Member): void {
     setTimeout(() => {
       this.update()
@@ -116,7 +114,7 @@ export class FakeRoom {
       const message = JSON.parse(line) as { join?: string; file: string; room: string; args: string[]; command: BridgeCommand }
       if (message.join !== undefined) {
         if (!this.online) return me.send({ event: 'error', code: 'server_unreachable' })
-        Object.assign(me, { name: this.#freeName(message.join), file: message.file, room: message.room, args: message.args })
+        Object.assign(me, { name: message.join, file: message.file, room: message.room, args: message.args })
         this.members.push(me)
         me.send({ event: 'connection', online: true })
         this.update()
@@ -129,11 +127,11 @@ export class FakeRoom {
       if (c.cmd === 'ready') me.ready = c.value
       if (c.cmd === 'ready') this.update()
       if (c.cmd === 'signal') this.signal(me, c.kind, c.data)
-      if (c.cmd === 'chat') for (const m of this.members) m.send({ event: 'chat', from: me.name, me: m === me, text: c.text })
+      if (c.cmd === 'chat') for (const m of this.members) m.send({ event: 'chat', from: me.id, me: m === me, text: c.text })
       if (c.cmd === 'play') this.play(false, this.position, me)
       if (c.cmd === 'pause') this.play(true, this.position, me)
       if (c.cmd === 'seek') {
-        for (const m of this.members) m.send({ event: 'jump', position: c.position, by: me.name, me: m === me })
+        for (const m of this.members) m.send({ event: 'jump', position: c.position, by: me.id, me: m === me })
         this.play(this.paused, c.position, me)
       }
       if (c.cmd === 'load') {

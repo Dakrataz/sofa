@@ -3,10 +3,16 @@
 Start one bridge per viewer. It connects, joins the room and starts mpv with the file, paused.
 
 ```
-python bridge/sofa_bridge.py --config-dir <folder> --host syncplay.pl:8997 --name Alex --room friday-anime \
+python bridge/sofa_bridge.py --config-dir <folder> --host syncplay.pl:8997 --name Alex --room cozy-otter-7k3f9-m2xq8 \
   --mpv <path to mpv> --file <video> \
   --hidden --film-folder film
 ```
+
+`--name` is what friends see, and `--room` is the key to everything. The server gets neither of them, see "What the server gets".
+`--id` is the made-up name for the server. Leave it out and every start gets a new one. Only tests choose it.
+
+`--solo` instead of `--host` and `--room` is for somebody who watches alone. Syncplay only works with a server, so the bridge runs
+Syncplay's own one inside itself, at 127.0.0.1 with a free port. Everything else stays the same, and nothing leaves this computer.
 
 `--hidden` keeps the film out of sight until the `window` command: minimized, silent and not in the taskbar.
 
@@ -25,7 +31,7 @@ stdout carries only JSON, one object per line. stderr is Syncplay's own text: wr
 | `player_ready` | | mpv has loaded the file and follows the room. Again after each new file |
 | `ended` | | the film reached its end and stopped. Everybody is paused a moment later. Not every viewer gets this: the first one stops the others |
 | `error` | `code` | something a person has to know, see below |
-| `users` | `users`: list of `name`, `me`, `ready`, `file` (`name`, `duration` in seconds, or null), `sameFile` (true, false, or null if unknown) | everybody in the room, on every change |
+| `users` | `users`: list of `name` (as the server knows it), `shown` (the real name, or null if unknown), `me`, `ready`, `file` (`name`, `duration` in seconds, or null), `sameFile` (true, false, or null if unknown) | everybody in the room, on every change |
 | `playback` | `paused`, `position` in seconds | on pause and play, and once per second while playing |
 | `pause` | `paused`, `by`, `me`, `position` | the room stopped or carries on, and who did it (`by` is null when nobody did anything yet). This is the server's word, `playback` is your own film a moment later. Also sent once after every connection |
 | `jump` | `position`, `by`, `me` | somebody moved the film |
@@ -65,14 +71,14 @@ Send `pause` and `seek` one after the other, and wait for `playback` in between.
 commands that arrive in the same moment. After `ended` this matters most: a film that still plays when the room jumps
 to 0:00 would just go on from there.
 
-Names are unique on the whole server, not just in the room. The second "Alex" becomes "Alex_". So the app sends the
-real name along with `look`.
+In every event, `name`, `from` and `by` are the made-up name of the server, such as `s3f9a1c07b2e4`. It is unique on the whole server,
+and gets a `_` at the end when somebody comes back while the server still has them. The real name is in `shown`, and in `look`. Two
+friends may have the same one.
 
 Who joins follows the room and can't move it until their film has arrived at the same spot. If their film is too short
 for that spot, they only follow, until the room is somewhere their film reaches.
 
-A signal travels as a chat message, so `kind` and `data` together must stay under about 130 characters.
-A friend with plain Syncplay would see it as odd text.
+A signal travels as a chat message and is locked like one. `kind` and `data` together must stay under about 130 characters.
 
 Signals the app uses:
 
@@ -85,15 +91,14 @@ Signals the app uses:
     starts with `turn` 0, so the room stays as it is.
   - `next` is only there while "One more?" is asked. After episode 4 it is 5 for somebody who has the next one, and -5 for somebody
     who doesn't. Who doesn't send it is not asked, and nobody waits for them.
-  - Version 0.1.0 sends and reads only the first four, 0.2.0 all but `next`. New values go to the end.
+  - New values go to the end, because friends can have different versions.
 - `count`: start of the countdown.
 - `ended`: the film is over, back to the sofa.
 - `vote` with `[episode, wish]`: 0 one more, 1 short break, 2 enough. The last one counts, until everybody who was asked and is
   awake has answered. Each app decides by itself, and all come to the same result, because the server gives everybody the same
   messages in the same order. That is why an app only counts its own answer, and its own falling asleep, once it comes back
   from the server. Never show or log this one.
-- `react` with 1 to 5: heart, laughing, surprised, crying, popcorn. On top of the film and in the waiting room. Version 0.1.0
-  shows it only on top of the film.
+- `react` with 1 to 5: heart, laughing, surprised, crying, popcorn. On top of the film and in the waiting room.
 - `reason` with `snacks`, `toilet`, `phone`, `what` or `sofa`: why somebody paused. It can arrive before the pause.
 - `place` with seconds: where this person stopped in the film they have open. Only sent when somebody else in the room has the
   same film open at 0:00. Without it, two friends who come back at the same moment both think the other one was there first, and
@@ -107,7 +112,31 @@ Signals the app uses:
   - "Short break" after an episode starts one of five minutes without a signal, because everybody has the same result.
 - `poke` with the name of a friend on the sofa, as the server knows it. They wobble for everybody.
 
-`place`, `break` and `poke` are new in 0.4.0. Older versions ignore them.
+A version that doesn't know a signal ignores it. Versions before 1.0 are never in the same room, because they have no lock.
+
+## What the server gets
+
+`lock.py` sits between Syncplay and the network. It locks what the server only passes on, and opens it again on the other side:
+
+| Syncplay's message | the server gets |
+|---|---|
+| name of the room | 16 bytes that are calculated from it. The way back is only trying |
+| `username` | the made-up name |
+| real name | locked, in `features.sofa` |
+| `file` | locked, in `file.sofa`. Beside it stand an empty name and 0 for length and size. The server cuts names of files at 250 letters, but not this field |
+| `Chat` | locked. That is the chat and every signal |
+| position, pause, ready | as they are: the server needs them to keep everybody together |
+
+- The key comes from the name of the room: NFC, then scrypt (`sofa room v1`, n = 2^17, r = 8, p = 1, 48 bytes). The first 32 bytes are the
+  key for ChaCha20-Poly1305, the other 16 are the room for the server. scrypt takes a third of a second and 128 MB on purpose, so trying
+  out names is slow. It does not save a name like "friday-anime", and the app says so.
+- Everything is filled up to a fixed length first: 64 bytes for the name, 512 for the file, 240 for chat. A longer one takes the next step.
+- The server counts letters. So the locked bytes are written with 32768 Chinese and Korean letters, 15 bits in each. One chat message is
+  always 143 letters, and a long one becomes several.
+- Chat also carries who wrote it and a number that counts up. So the server can't repeat a message or put it into somebody else's mouth.
+- Whatever can't be opened is thrown away. Somebody without the key is not shown at all.
+- It does not hide who talks to the server, when, and how much. And who gets to know the name of the room can also read what was sent
+  before, if they kept it.
 
 ## Between the app and the film window
 
@@ -121,6 +150,9 @@ Play, pause, jumping, sound and full screen are not in this list. The script doe
 as with mpv's own keys.
 
 ## Tested so far
+
+`test_bridge.py` also reads along on the way to the server and looks for every secret, lets a lying server repeat and swap
+messages, and watches alone while looking at the connections of the computer.
 
 On Linux with Python 3.13, mpv 0.37 and a local server: everything in `test_bridge.py`, plus keyboard pause,
 chat typed in mpv, and showing the hidden window.

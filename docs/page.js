@@ -1,5 +1,5 @@
 /*
- * The page behind every invite: https://dakrataz.github.io/sofa/#cozy-otter-7k3f9
+ * The page behind every invite: https://dakrataz.github.io/sofa/#cozy-otter-7k3f9-m2xq8
  * The room is behind the "#". Browsers never send that part, so it stays on this computer.
  * Anybody can make such a link. It only ends up as text, and in a link that Sofa checks once more (app/src/shared/rooms.ts).
  */
@@ -19,6 +19,7 @@ const german = {
   windows: 'Für Windows laden',
   linux: 'Für Linux laden (.deb)',
   appimage: 'Anderes Linux (AppImage)',
+  newest: 'Alle brauchen Sofa 1.0 oder neuer.',
   then: 'Installiere es und öffne es einmal. Komm dann hierher zurück und klick auf „Sofa öffnen“.',
   help: 'Hilfe beim Installieren',
   nothing: 'Es passiert nichts?',
@@ -41,7 +42,7 @@ function roomInLink() {
   } catch {
     // somebody cut the link in the middle of a letter
   }
-  return room.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 24)
+  return room.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 32)
 }
 
 function show() {

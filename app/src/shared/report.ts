@@ -96,7 +96,7 @@ function tellApp(text: string): string | null {
   const start = /^Sofa (\S+) starts on (win32|linux|darwin)$/.exec(text)
   if (start) return `--- Sofa ${tidyVersion(start[1])} starts on ${start[2]} ---`
   if (text === 'an invite was clicked') return text
-  if (text.startsWith('starting the bridge: ')) return 'starting the bridge'
+  if (text.startsWith('starting the bridge')) return text.startsWith('starting the bridge, alone') ? 'starting the bridge, watching alone' : 'starting the bridge'
   const end = /^the bridge ended \((\d+|SIG[A-Z]+)\)$/.exec(text)
   if (end) return `the bridge ended (${end[1]})`
   if (text.startsWith('the bridge ended ')) return `the bridge did not start${trouble(text)}`
@@ -125,7 +125,7 @@ function tellProblem(text: string): string {
 function tellPlace(text: string): string | null {
   const js = /\b(index)\.c?js:(\d+):(\d+)/.exec(text)
   if (js) return `  in ${js[1]}.js, line ${js[2]}:${js[3]}`
-  const py = /^\s*File "(?:[^"]*[\\/])?(sofa_bridge|client|protocols|server|mpv|python_mpv_jsonipc|ConsoleUI|clientManager|ConfigurationGetter|tcp|base|defer|endpoints)\.py", line (\d+)/.exec(text)
+  const py = /^\s*File "(?:[^"]*[\\/])?(sofa_bridge|lock|client|protocols|server|mpv|python_mpv_jsonipc|ConsoleUI|clientManager|ConfigurationGetter|tcp|base|defer|endpoints)\.py", line (\d+)/.exec(text)
   return py ? `  in ${py[1]}.py, line ${py[2]}` : null
 }
 

@@ -38,13 +38,17 @@ NAMES = {"en": "English", "de": "German", "ja": "Japanese", "fr": "French"}
 
 def state(**more):
     return {
-        "words": WORDS, "title": "Harbour of Paper Birds", "episode": "Episode 4", "online": True, "quiet": False, "light": False,
+        "words": WORDS, "title": "Harbour of Paper Birds", "episode": "Episode 4", "online": True, "solo": False, "quiet": False, "light": False,
         "people": [{"look": 0, "wears": 0, "plate": "Alex", "away": False}, {"look": 3, "wears": 3, "plate": "Mia", "away": False},
                    {"look": 4, "wears": 1, "plate": "Jonas", "away": False}, {"look": 2, "wears": 2, "plate": "Theo", "away": False}],
         "chat": [{"n": 1, "who": "Mia", "ink": "9DB8FF", "text": "the lighthouse!!"},
                  {"n": 2, "who": "Jonas", "ink": "FFD23F", "text": "no spoilers, Theo"},
                  {"n": 3, "who": "Theo", "ink": "FFB48C", "text": "I said nothing"}],
         "pop": None, "card": None, "languages": {"audio": None, "sub": None, "home": ["en"], "names": NAMES}, **more}
+
+
+def solo(**more):
+    return state(**{"solo": True, "people": [], "chat": [], **more})
 
 
 REASONS = [("snacks", "Snacks"), ("toilet", "Toilet break"), ("phone", "Phone call"), ("what", "Wait, what happened?")]
@@ -110,11 +114,18 @@ class Film:
         self.said, self.film = [], film
         self.mpv = MPV(mpv_location=a.mpv, config_dir=HERE, **stage(*size), hidpi_window_scale="no", ao="null", pause="yes", keep_open="always", hr_seek="always", log_file=os.path.join(folder, "mpv.log"),
                        force_window="yes", idle="yes")
-        self.mpv.bind_event("client-message", lambda e: self.said.append(json.loads(e["args"][1])) if e["args"][0] == "sofa-app" else None)
+        self.mpv.bind_event("client-message", lambda e: self.hear(json.loads(e["args"][1])) if e["args"][0] == "sofa-app" else None)
         self.wait(lambda: self.get("osd-width"))
+        self.mpv.command("keybind", "F24", "script-message-to sofa where")
         if first:
             self.show(first)
         self.open(film)
+
+    def hear(self, said):
+        if said["action"] == "where":
+            self.now = said["data"]
+        else:
+            self.said.append(said)
 
     def open(self, film):
         self.mpv.command("loadfile", film)
@@ -136,7 +147,8 @@ class Film:
     def key(self, *names):
         for name in names:
             self.mpv.command("keypress", name)
-        time.sleep(0.12)
+        self.where()        # the answer comes after all of these keys
+        time.sleep(0.12)    # for what mpv still has to do
 
     def wait(self, test, seconds=8):
         end = time.time() + seconds
@@ -153,9 +165,10 @@ class Film:
         time.sleep(0.08)
 
     def where(self):
-        self.said.clear()
-        self.mpv.command("script-message-to", "sofa", "where")
-        return self.wait(lambda: next((s["data"] for s in self.said if s["action"] == "where"), None))
+        """Asks with a key, because keys wait in a line. A plain message overtakes them when mpv is slow."""
+        self.now = None
+        self.mpv.command("keypress", "F24")
+        return self.wait(lambda: self.now)
 
     def move(self, x, y): self.mpv.command("mouse", int(x), int(y)); time.sleep(0.06)
     def wake(self): self.move(500, 300); self.move(520, 310)
@@ -167,7 +180,7 @@ class Film:
         self.said.clear()
         self.move(x, y)
         self.key("MBTN_LEFT")
-        return [s for s in self.said if s["action"] != "where"]
+        return list(self.said)
 
     def picture(self, name):
         time.sleep(0.1)
@@ -268,7 +281,8 @@ def keys(f, ok):
     ok("the few keys that work, and all others do nothing")
 
     f.key("ENTER")
-    f.key("f", "SPACE", "ä", "ß", "m", "日", "😀", "KP5", "BS", "BS")
+    f.key("f", "SPACE", "ä", "ß", "m")      # mpv keeps only seven waiting keys
+    f.key("日", "😀", "KP5", "BS", "BS")
     w = f.where()
     assert w["typing"] and w["draft"] == "f äßm日", w["draft"]
     assert f.get("pause") and not f.get("mute") and not f.get("fullscreen"), "letters must not press buttons"
@@ -331,7 +345,10 @@ def languages(f, ok, other):
         f.show(state(languages={**base, **want}))
         for film in (other, f.film):
             f.open(film)
-        assert now() == get, (want, now())
+        try:
+            f.wait(lambda: now() == get)
+        except AssertionError:
+            raise AssertionError((want, now()))
     ok("the next film starts with the languages of the last one")
 
 
@@ -409,6 +426,33 @@ def quiet(f, ok):
     assert "write" not in f.where()["hits"]; f.wake(); f.picture("3-no-chat")
     f.click("chat"); assert "write" in f.where()["hits"]
     ok("the chat can be switched off")
+
+
+def alone(f, ok):
+    """Nothing about friends, and everything else works the same."""
+    f.show(solo())
+    f.set("time-pos", 9); f.wake()
+    hits = {name for name, h in f.where()["hits"].items() if h[2]}
+    assert hits == {"timeline", "less", "more", "play", "back", "fullscreen", "audio", "sub", "sound"}, hits
+    f.picture("10-alone")
+    f.click("play"); assert not f.get("pause")
+    f.click("play"); assert f.get("pause")
+    f.click("more"); f.wait(lambda: near(f.get("time-pos"), 19))
+    f.click("less"); f.wait(lambda: near(f.get("time-pos"), 9))
+    ok("only the buttons that somebody alone needs")
+
+    f.said.clear()
+    f.key("ENTER", "h", "i", "ENTER")
+    assert not f.where()["typing"] and not [s for s in f.said if s["action"] == "chat"], f.said
+    f.key("SPACE"); assert not f.get("pause"), "space has to play, not to write"
+    f.key("SPACE"); assert f.get("pause")
+    ok("no chat to fall into with the Enter key")
+
+    f.click("sub"); f.picture("10-alone-menu")
+    assert f.click("option1") == [{"action": "language", "data": {"kind": "sub", "off": True}}]
+    f.wake(); time.sleep(3.5); f.picture("10-alone-quiet")
+    assert not f.where()["hits"]
+    ok("the menus work, and a stopped film is only a picture")
 
 
 def light(f, ok):
@@ -498,26 +542,29 @@ def sizes(a, tmp, film, ok):
                                      "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
             assert len(beside) > 100 and max(beside[0::3]) - min(beside[0::3]) < 12, "letters stick out of the card at %d x %d" % (w, h)
             assert {"card:less", "card:more", "card:snacks", "card:phone", "card:back", "card:carry_on"} <= set(apart(f, w, h))
+            f.show(solo(words=GERMAN, title="Der außergewöhnlich lange Titel eines Films, den sich niemand merken kann")); f.wake()
+            f.picture("size-%dx%d-alone" % (w, h))
+            apart(f, w, h, 9)
         finally:
             f.close()
     ok("from 640 to 3840 pixels everything is there, in both languages")
 
 
-def apart(f, w, h):
+def apart(f, w, h, buttons=16):
     f.wake()    # a 4K picture can take longer than the buttons stay
     hits = {n: v for n, v in f.where()["hits"].items() if v[2]}
     for name, (x, y, _, bw, bh) in hits.items():
         assert bw / 2 <= x + 1 and x + bw / 2 <= w + 1 and bh / 2 <= y + 1 and y + bh / 2 <= h + 1, (w, name, x, y)
         for name2, (x2, y2, _, bw2, bh2) in hits.items():
             assert name == name2 or abs(x - x2) + 2 >= (bw + bw2) / 2 or abs(y - y2) + 2 >= (bh + bh2) / 2, "at %d x %d, %s covers %s" % (w, h, name, name2)
-    assert len(hits) >= 16, hits.keys()
+    assert len(hits) >= buttons, hits.keys()
     return hits
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--mpv", default="mpv")
-    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet light skipping sizes")
+    p.add_argument("--only", nargs="*", default=[], help="only these parts, one after the other: buttons keys languages cards quiet alone light skipping sizes")
     a = p.parse_args()
     os.makedirs(PICTURES, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="sofa-film-")
@@ -548,7 +595,7 @@ if __name__ == "__main__":
                 f.close()
 
     # Each test has its own film window, so they can run side by side
-    threads = [threading.Thread(target=run, args=(t,), name=t.__name__) for t in (buttons, keys, languages, cards, quiet, light, skipping, sizes) if not a.only or t.__name__ in a.only]
+    threads = [threading.Thread(target=run, args=(t,), name=t.__name__) for t in (buttons, keys, languages, cards, quiet, alone, light, skipping, sizes) if not a.only or t.__name__ in a.only]
     for t in threads:
         t.start()
         if a.only:

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { filmView } from '../../src/main/film-view.ts'
 import { view } from '../../src/main/room.ts'
 import type { FilmCard, FilmState } from '../../src/shared/types.ts'
-import { House } from './house.ts'
+import { House, idOf } from './house.ts'
 
 let house: House
 const film = (name: string): FilmState => filmView(house.state(name), { home: ['en'], names: {}, quiet: false })
@@ -109,7 +109,7 @@ describe('a break during the film', () => {
 
   it('does not listen to nonsense, or to a break while the film runs', () => {
     const says = (data: unknown): void => {
-      house.all({ event: 'signal', from: 'Mia', me: false, kind: 'break', data })
+      house.all({ event: 'signal', from: idOf('Mia'), me: false, kind: 'break', data })
       house.settle()
     }
     for (const data of [null, [], ['start'], ['start', -5], ['start', 0], ['start', 1e9], ['start', '300'], ['is', 12.5], ['more', 60], ['back'], ['x', 300]]) says(data)
@@ -175,16 +175,16 @@ describe('poking', () => {
   })
 
   it('makes a friend wobble for everybody, and only calls that friend', () => {
-    house.does('Alex', { type: 'poke', id: 'Mia' })
+    house.does('Alex', { type: 'poke', id: idOf('Mia') })
     house.settle()
     for (const at of ['Alex', 'Mia', 'Theo']) expect([pose(at, 'Mia'), pose(at, 'Theo')]).toEqual(['poke', 'sit'])
     expect(['Alex', 'Mia', 'Theo'].map((name) => house.note(name))).toEqual(['Alex pokes Mia.', 'Alex pokes you!', 'Alex pokes Mia.'])
     expect(['Alex', 'Mia', 'Theo'].map((name) => house.seats.get(name)?.calls)).toEqual([0, 1, 0])
-    house.does('Theo', { type: 'poke', id: 'Mia' }) // still wobbles
+    house.does('Theo', { type: 'poke', id: idOf('Mia') }) // still wobbles
     house.settle()
     expect(house.seats.get('Mia')?.calls).toBe(1)
     calm()
-    house.does('Theo', { type: 'poke', id: 'Mia' })
+    house.does('Theo', { type: 'poke', id: idOf('Mia') })
     house.settle()
     expect(house.note('Mia')).toBe('Theo pokes you!')
   })
@@ -193,10 +193,10 @@ describe('poking', () => {
     house.join('Jonas', { old: true })
     house.settle()
     expect(['Alex', 'Mia', 'Theo', 'Jonas'].map((name) => canPoke('Alex', name))).toEqual([false, true, true, false])
-    for (const id of ['Alex', 'Jonas', 'Nobody', '']) house.does('Alex', { type: 'poke', id })
+    for (const id of [idOf('Alex'), idOf('Jonas'), 'Mia', 'Nobody', '']) house.does('Alex', { type: 'poke', id })
     house.settle()
     for (const name of ['Alex', 'Mia', 'Theo', 'Jonas']) expect(house.seats.get(name)?.calls).toBe(0)
-    for (const data of [null, 7, 'Nobody', ['Mia'], 'Mia ']) house.all({ event: 'signal', from: 'Theo', me: false, kind: 'poke', data })
+    for (const data of [null, 7, 'Nobody', [idOf('Mia')], 'Mia', `${idOf('Mia')} `]) house.all({ event: 'signal', from: idOf('Theo'), me: false, kind: 'poke', data })
     house.settle()
     expect(house.seats.get('Mia')?.calls).toBe(0)
   })
@@ -206,7 +206,7 @@ describe('poking', () => {
     house.join('Nora')
     house.settle()
     expect(canPoke('Nora', 'Mia')).toBe(false)
-    house.all({ event: 'signal', from: 'Nora', me: false, kind: 'poke', data: 'Mia' })
+    house.all({ event: 'signal', from: idOf('Nora'), me: false, kind: 'poke', data: idOf('Mia') })
     house.settle()
     expect(house.seats.get('Mia')?.calls).toBe(0)
   })

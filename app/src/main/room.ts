@@ -144,6 +144,8 @@ export interface RoomState {
   roomKnown: boolean
   /** this film was already taken to where we stopped last time, or did not need it */
   carriedOn: boolean
+  /** my app moves the film right now. Syncplay can lose a "play" that comes in the same moment */
+  moving: boolean
   /** The first one who said "I stopped at 12:34". Everybody hears it first from the same person. */
   offer: { me: boolean; place: number } | null
   /** Somebody took this film to the beginning on purpose, so nobody may move it away from there. */
@@ -296,6 +298,7 @@ export const emptyRoom = (profile: Profile): RoomState => ({
   later: null,
   roomKnown: false,
   carriedOn: false,
+  moving: false,
   offer: null,
   anew: false,
   rest: null,
@@ -348,14 +351,19 @@ function move(s: RoomState, who: string, pose: Pose): Step {
 export function step(s: RoomState, input: Input): Step {
   const [next, effects] = happen(s, input)
   const [settled, more] = settleRound(next)
-  return [settled, more.length > 0 ? [...effects, ...more] : effects]
+  const [last, film] = opensAlone(settled) ? openFilm({ ...settled, starter: true }) : [settled, []]
+  return [last, more.length + film.length > 0 ? [...effects, ...more, ...film] : effects]
 }
+
+/** Nobody to wait for, and no countdown: the film opens as soon as it is at the right spot. */
+const opensAlone = (s: RoomState): boolean =>
+  s.profile.solo && s.phase === 'waiting' && s.wantsReady && s.online && s.playerReady && s.carriedOn && !s.moving && s.ending === 'no'
 
 function happen(s: RoomState, input: Input): Step {
   switch (input.type) {
     case 'seat':
       return [
-        { ...outside(s, input.profile), mine: input.mine, phase: 'seating', invited: null },
+        { ...outside(s, input.profile), mine: input.mine, phase: 'seating', invited: null, wantsReady: input.profile.solo },
         [{ do: 'startBridge' }, { do: 'timer', timer: 'seatTimeout', ms: SEAT_TIMEOUT }],
       ]
 
@@ -372,7 +380,7 @@ function happen(s: RoomState, input: Input): Step {
       return canStart(s) ? [s, [send({ cmd: 'signal', kind: 'count' })]] : [s, []]
 
     case 'startOver':
-      return canStartOver(s) ? [{ ...s, position: 0, anew: true }, [send({ cmd: 'seek', position: 0 })]] : [s, []]
+      return canStartOver(s) ? [{ ...s, position: 0, anew: true, moving: true }, [send({ cmd: 'seek', position: 0 })]] : [s, []]
 
     case 'video':
       return onNewVideo(s, input.mine)
@@ -438,7 +446,7 @@ function happen(s: RoomState, input: Input): Step {
       return s.phase === 'waiting' ? [s, stretch(s, input.longer)] : [s, []]
 
     case 'invited':
-      if (s.phase !== 'start' && input.room === s.profile.room) return [{ ...s, invited: null }, [{ do: 'focusApp' }]]
+      if (s.phase !== 'start' && !s.profile.solo && input.room === s.profile.room) return [{ ...s, invited: null }, [{ do: 'focusApp' }]]
       return [{ ...s, invited: input.room }, [{ do: 'focusApp' }]]
 
     case 'answerInvite':
@@ -456,7 +464,7 @@ function happen(s: RoomState, input: Input): Step {
     case 'retry': {
       if (!s.problem) return [s, []]
       const next = { ...s, problem: null }
-      const pointless = s.problem === 'file_unreadable' || !s.mine || !s.profile.name || s.phase !== 'start'
+      const pointless = s.problem === 'file_unreadable' || !s.mine || !(s.profile.name || s.profile.solo) || s.phase !== 'start'
       return pointless ? [next, []] : step(next, { type: 'seat', profile: s.profile, mine: s.mine as MyVideo })
     }
 
@@ -474,7 +482,8 @@ function happen(s: RoomState, input: Input): Step {
       return openFilm(s)
 
     case 'seatTimeout':
-      return s.phase === 'seating' ? [s, [{ do: 'diagnose' }]] : [s, []]
+      if (s.phase !== 'seating') return [s, []]
+      return s.profile.solo ? onProblem(s, 'player_failed') : [s, [{ do: 'diagnose' }]]
 
     case 'noteTimeout':
       // By now everybody has stopped. If not, somebody wants to go on watching.
@@ -550,7 +559,7 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
     }
 
     case 'jump': {
-      if (s.phase === 'waiting') return [{ ...s, position: e.position, anew: s.playerReady && e.position < BEGINNING }, []]
+      if (s.phase === 'waiting') return [{ ...s, position: e.position, moving: false, anew: s.playerReady && e.position < BEGINNING }, []]
       if (s.phase !== 'film' || e.by === null) return [s, []]
       const rewound = s.stop?.reason === 'what' && s.stop.by === e.by && e.position < s.position
       const stop: RoomState['stop'] = s.stop && rewound ? { ...s.stop, rewound } : s.stop
@@ -582,7 +591,7 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
 
     case 'user_gone': {
       const friend = s.friends[e.name]
-      const name = friend?.name ?? plainName(e.name)
+      const name = nameOf(s, e.name, false)
       // Only here: a new friend's introduction can arrive a second before they are on the list of users
       const friends = Object.fromEntries(Object.entries(s.friends).filter(([id]) => id !== e.name))
       const next = { ...s, friends, oldNames: s.oldNames.filter((old) => old !== e.name) }
@@ -603,7 +612,8 @@ function onBridge(s: RoomState, e: BridgeEvent): Step {
     }
 
     case 'error':
-      return e.code === 'server_unreachable' ? [s, [{ do: 'stopBridge' }, { do: 'diagnose' }]] : onProblem(s, e.code)
+      if (e.code !== 'server_unreachable') return onProblem(s, e.code)
+      return s.profile.solo ? onProblem(s, 'player_failed') : [s, [{ do: 'stopBridge' }, { do: 'diagnose' }]]
 
     case 'started':
     case 'chat':
@@ -703,6 +713,11 @@ function onPress(s: RoomState, button: MainButton): Step {
     case 'undo':
       return s.phase === 'waiting' ? [{ ...s, wantsReady: false, keen: false }, [send({ cmd: 'ready', value: false })]] : [s, []]
     case 'start':
+      if (s.profile.solo) {
+        if (s.phase !== 'waiting') return [s, []]
+        // The second press counts in any case, whatever the film is still doing
+        return s.wantsReady && s.online && s.playerReady ? openFilm({ ...s, starter: true }) : [{ ...s, wantsReady: true }, []]
+      }
       return canStart(s) && missing(s).length === 0 ? [s, [send({ cmd: 'signal', kind: 'count' })]] : [s, []]
     case 'join': {
       if (s.phase !== 'waiting' || !s.playerReady || !filmIsOn(s)) return [s, []]
@@ -765,7 +780,7 @@ function onFilm(s: RoomState, action: string, data: unknown): Step {
   if (action === 'back') {
     // Everybody has stopped already, or stops now
     const pause: Effect[] = s.paused ? [] : [send({ cmd: 'signal', kind: 'reason', data: 'sofa' }), send({ cmd: 'pause' })]
-    const [next, effects] = backToTheSofa(inTheCredits(s) ? ask(s) : s, () => texts.note.closed)
+    const [next, effects] = backToTheSofa(inTheCredits(s) ? ask(s) : s, closed(s))
     return [next, [...pause, ...effects]]
   }
   if (!s.online) return [s, []]
@@ -808,7 +823,12 @@ function write(s: RoomState, id: string, me: boolean, text: string): RoomState {
 /** The colours of the names in the chat, close to the hair of each character. Readable on the dark bubble. */
 const INKS = ['FFA3C0', 'FFB48C', 'FFD23F', '9DB8FF', 'FF9C9C'] as const
 
-const nameOf = (s: RoomState, id: string, me: boolean): string => (me ? s.profile.name : (s.friends[id]?.name ?? plainName(id)))
+/** The bridge knows the real name a moment before their app introduces itself. */
+export function nameOf(s: RoomState, id: string, me: boolean): string {
+  if (me) return s.profile.name || texts.start.you
+  const shown = s.users.find((u) => u.name === id)?.shown?.trim().slice(0, NAME_MAX)
+  return s.friends[id]?.name ?? (shown || id)
+}
 
 /** The same person, maybe with a new name on the server. */
 const same = (a: { session: string; name: string; look: number }, b: { session: string; name: string; look: number }): boolean =>
@@ -874,7 +894,7 @@ function carryOn(s: RoomState): Step {
 }
 
 const isAtBeginning = (s: RoomState): boolean => s.position < BEGINNING && !filmIsOn(s)
-const takeTo = (s: RoomState, place: number): Step => [{ ...s, position: place }, [send({ cmd: 'seek', position: place })]]
+const takeTo = (s: RoomState, place: number): Step => [{ ...s, position: place, moving: true }, [send({ cmd: 'seek', position: place })]]
 
 /**
  * A friend stopped at this place. Who also stopped somewhere in this film takes the room there. Whoever has not seen
@@ -941,14 +961,15 @@ function moreOf(s: RoomState): More | null {
   const episode = nextText(s, round)
   const friends = asked(s, round)
   if (round.finding) return { title: t.title, text: t.notHere(episode), hint: '', answers: [], find: true, enabled: true }
-  const lacking = friends.filter((u) => (s.friends[u.name]?.next ?? 0) < 0).map((u) => s.friends[u.name]?.name ?? u.name)
+  const lacking = friends.filter((u) => (s.friends[u.name]?.next ?? 0) < 0).map((u) => nameOf(s, u.name, false))
   // The last episode, or nobody has more of them
   if (!mine.next && lacking.length === friends.length) return null
   return {
     title: t.title,
     text: [mine.next ? t.ready(episode) : t.notHere(episode), ...(lacking.length > 0 ? [t.missing(lacking)] : [])].join(' '),
     hint: friends.length === 0 ? '' : round.mine ? t.waiting : t.secret,
-    answers: WISHES.map((wish) => ({ wish, label: t.answers[wish], on: round.mine === wish })),
+    // Who watches alone just stops the film for a break
+    answers: WISHES.filter((wish) => !(s.profile.solo && wish === 'break')).map((wish) => ({ wish, label: t.answers[wish], on: round.mine === wish })),
     find: !mine.next,
     enabled: s.online,
   }
@@ -956,6 +977,8 @@ function moreOf(s: RoomState): More | null {
 
 const canStartOver = (s: RoomState): boolean =>
   s.phase === 'waiting' && s.online && s.playerReady && s.position >= BEGINNING && s.ending === 'no' && !filmIsOn(s)
+
+const closed = (s: RoomState): Sentence => () => (s.profile.solo ? texts.note.closedAlone : texts.note.closed)
 
 function backToTheSofa(s: RoomState, note: Sentence): Step {
   const [next, effects] = say({ ...s, phase: 'waiting', wantsReady: false, starter: false, ...nobodyStopped, gone: [] }, note)
@@ -993,6 +1016,7 @@ function onBridgeEnded(s: RoomState): Step {
     ending: 'no',
     roomKnown: false,
     carriedOn: false,
+    moving: false,
     offer: null,
     anew: false,
     asleep: false,
@@ -1002,7 +1026,7 @@ function onBridgeEnded(s: RoomState): Step {
   }
   const effects: Effect[] = [{ do: 'cancel', timer: 'countdown' }, { do: 'startBridge' }]
   if (!watched) return [next, effects]
-  const [told, more] = say(inTheCredits(s) ? ask(next) : next, () => texts.note.closed)
+  const [told, more] = say(inTheCredits(s) ? ask(next) : next, closed(s))
   return [told, [...effects, { do: 'focusApp' }, ...more, ...(told.round ? [{ do: 'lookForNext' } as const] : [])]]
 }
 
@@ -1029,6 +1053,7 @@ function onNewVideo(s: RoomState, mine: MyVideo): Step {
     note: (agreed && s.later) || RELOADING,
     noBridge: false,
     carriedOn: false,
+    moving: false,
     offer: null,
     anew: false,
     roomKnown: s.noBridge ? false : s.roomKnown,
@@ -1050,8 +1075,6 @@ function onProblem(s: RoomState, code: ProblemCode): Step {
 }
 
 // --- what the window shows ------------------------------------------------
-
-const plainName = (serverName: string): string => serverName.replace(/_+$/, '') || serverName
 
 const isReady = (s: RoomState, u: BridgeUser): boolean =>
   u.me ? s.wantsReady && s.playerReady : u.ready && u.file !== null
@@ -1079,6 +1102,7 @@ function statusOf(s: RoomState, u: BridgeUser): [string, Tone] {
   if (u.me) {
     if (s.phase === 'film') return [t.watching, 'good']
     if (!s.playerReady) return [t.looking, 'busy']
+    if (s.profile.solo) return s.asleep ? [t.asleep, 'plain'] : [texts.start.thatIsYou, 'plain']
   } else {
     if (!u.file) return [t.looking, 'busy']
     if (u.sameFile === false) return [howDifferent(s, u.file), 'busy']
@@ -1130,7 +1154,7 @@ export function peopleOf(s: RoomState): Person[] {
     return {
       id: u.name,
       me: u.me,
-      name: u.me ? s.profile.name : (friend?.name ?? plainName(u.name)),
+      name: nameOf(s, u.name, u.me),
       look: u.me ? s.profile.look : (friend?.look ?? 1),
       wears: u.me ? s.profile.wears : (friend?.wears ?? 0),
       pose: mood?.pose ?? poseOf(s, u),
@@ -1142,9 +1166,9 @@ export function peopleOf(s: RoomState): Person[] {
     }
   })
   if (!people.some((p) => p.me)) {
-    const { name, look, wears } = s.profile
+    const { look, wears } = s.profile
     const mood = s.moods[ME]
-    people.push({ id: '', me: true, name, look, wears, pose: mood?.pose ?? 'sit', beat: mood?.n ?? 0, status: texts.status.looking, tone: 'busy', older: false, canPoke: false })
+    people.push({ id: '', me: true, name: nameOf(s, ME, true), look, wears, pose: mood?.pose ?? 'sit', beat: mood?.n ?? 0, status: texts.status.looking, tone: 'busy', older: false, canPoke: false })
   }
   // I sit on the left, and nobody changes seats when somebody else arrives
   return people.sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
@@ -1153,6 +1177,10 @@ export function peopleOf(s: RoomState): Person[] {
 function buttonOf(s: RoomState): AppState['button'] {
   const make = (action: MainButton, enabled = true): AppState['button'] => ({ action, label: texts.button[action], enabled })
   if (s.phase === 'film') return make('show')
+  if (s.profile.solo) {
+    const opening = s.wantsReady && !(s.online && s.playerReady)
+    return { action: 'start', label: opening ? texts.start.going : texts.start.watch, enabled: !opening }
+  }
   if (filmIsOn(s)) return make('join', s.online && s.playerReady)
   if (!s.wantsReady) return make('ready', s.online)
   if (missing(s).length > 0 || !s.online) return make('undo', s.phase === 'waiting')
@@ -1169,14 +1197,19 @@ function subtitleOf(s: RoomState): string {
   return line.charAt(0).toUpperCase() + line.slice(1)
 }
 
+/** Not in the first second: friends who are here already may still be missing in the list. */
+const isLonely = (s: RoomState): boolean =>
+  !s.profile.solo && s.phase === 'waiting' && s.online && s.carriedOn && !s.round && s.rest === null && present(s).every((u) => u.me)
+
 export function view(s: RoomState): AppState {
   const others = missing(s).filter((u) => !u.me)
-  const names = others.map((u) => s.friends[u.name]?.name ?? plainName(u.name))
+  const names = others.map((u) => nameOf(s, u.name, false))
   return {
     phase: s.phase,
     room: s.profile.room,
+    solo: s.profile.solo,
     theme: s.decor.theme,
-    canReact: canReact(s),
+    canReact: canReact(s) && !s.profile.solo,
     video: s.mine?.video() ?? null,
     subtitle: subtitleOf(s),
     people: seated(s) ? peopleOf(s) : [],
@@ -1187,6 +1220,7 @@ export function view(s: RoomState): AppState {
     startWithout: canStart(s) && names.length > 0 ? texts.room.startWithout(names) : null,
     count: s.count,
     note: s.note?.() ?? null,
+    lonely: isLonely(s) ? texts.room.lonely : null,
     problem: s.problem,
     canStartOver: canStartOver(s),
   }

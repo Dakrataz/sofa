@@ -2,7 +2,7 @@
 import { clock, episodeText, readFilmName } from '../shared/film.ts'
 import { texts } from '../shared/texts.ts'
 import { REASONS, type FilmCard, type FilmState } from '../shared/types.ts'
-import { BREAKS, peopleOf, restOf, type RoomState } from './room.ts'
+import { BREAKS, nameOf, peopleOf, restOf, type RoomState } from './room.ts'
 
 /** Things about this computer that do not change while Sofa runs. */
 export interface Setup {
@@ -14,13 +14,15 @@ export interface Setup {
 export function filmView(s: RoomState, setup: Setup): FilmState {
   const t = texts.film
   const film = s.mine && readFilmName(s.mine.fileName)
+  const { solo } = s.profile
   const away = s.gone.filter((g) => g.how === 'lost')
-  const watching = peopleOf(s).filter((p) => p.me || s.friends[p.id]?.watching)
+  const watching = solo ? [] : peopleOf(s).filter((p) => p.me || s.friends[p.id]?.watching)
   return {
     words: t.words,
     title: s.mine?.video().title ?? '',
     episode: (film && episodeText(film)) ?? '',
     online: s.online,
+    solo,
     quiet: setup.quiet || s.profile.light,
     light: s.profile.light,
     people: [
@@ -29,7 +31,8 @@ export function filmView(s: RoomState, setup: Setup): FilmState {
     ],
     chat: s.chat,
     pop: s.pop,
-    card: s.phase === 'film' ? cardOf(s) : null,
+    // Every card is about friends. Who watches alone knows why the film stands still
+    card: s.phase === 'film' && !solo ? cardOf(s) : null,
     languages: { ...s.languages, home: setup.home, names: setup.names },
   }
 }
@@ -77,7 +80,7 @@ function cardOf(s: RoomState): FilmCard | null {
   if (rest) {
     const over = s.rest === 0
     const { title, ...clock } = rest
-    return card(over || !reason || by === null ? title : `${nameOfWho(s, by, me)} ${t.does[reason]}`, {
+    return card(over || !reason || by === null ? title : `${nameOf(s, by, me)} ${t.does[reason]}`, {
       rest: clock,
       // Nobody takes a break because they are confused, and the card has to fit into a small window
       choices: choices.filter((choice) => choice.id !== 'what'),
@@ -92,9 +95,7 @@ function cardOf(s: RoomState): FilmCard | null {
   if (whoIsBack) return card(t.back([whoIsBack]))
   if (welcome) return card(t.youAreBack)
   if (by === null) return card(t.stopped)
-  const who = nameOfWho(s, by, me)
+  const who = nameOf(s, by, me)
   const title = reason ? `${who} ${t.does[reason]}` : me ? t.youPaused : t.paused(who)
   return card(title, { ...(rewound && reason === 'what' && { text: t.wentBack(time) }), choices, breaks: me ? BREAKS.map((minutes) => ({ id: `break${minutes}`, label: texts.rest.offer(minutes) })) : [] })
 }
-
-const nameOfWho = (s: RoomState, by: string, me: boolean): string => (me ? s.profile.name : (s.friends[by]?.name ?? (by.replace(/_+$/, '') || by)))

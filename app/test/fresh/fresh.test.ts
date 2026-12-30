@@ -75,8 +75,7 @@ test('Windows: installs over the version before, keeps everything, and opens inv
   }
   run(join(files, 'old/Sofa-Setup.exe'), '/S')
   await expect.poll(() => existsSync(program)).toBe(true)
-  expect(links()).toBe('')
-  // As 0.3.0 saves it
+  // As 0.4.0 saves it
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'profile.json'), JSON.stringify({ name: 'Bartholomew', room: 'friday-anime', look: 4, wears: 2, theme: 3, light: false, language: 'en' }))
   run(join(files, 'new/Sofa-Setup.exe'), '/S')
@@ -84,6 +83,7 @@ test('Windows: installs over the version before, keeps everything, and opens inv
   await look(program, async (page) => {
     await expect(page.getByLabel('Your name')).toHaveValue('Bartholomew')
     await expect(room(page)).toHaveValue('friday-anime')
+    await expect(page.getByRole('button', { name: 'With friends' })).toHaveAttribute('aria-pressed', 'true')
     for (const name of ['Red cap', 'Bow', 'Cozy cabin']) await expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
   })
   await invites(program)

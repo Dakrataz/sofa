@@ -87,7 +87,7 @@ test('makes a room nobody can guess, and finds the room in a pasted invite', asy
   const { app, page, sit } = await open({ profile: 'broken' })
   const field = page.getByRole('textbox', { name: 'Room' })
   const first = await field.inputValue()
-  expect(first).toMatch(/^[a-z]+-[a-z]+-[a-z0-9]{5}$/)
+  expect(first).toMatch(/^[a-z]+-[a-z]+(-[a-z0-9]{5}){2}$/)
   await page.getByRole('button', { name: 'New room' }).click()
   await expect(field).not.toHaveValue(first)
 

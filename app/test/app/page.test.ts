@@ -8,7 +8,7 @@ import { invite, readLink } from '../../src/shared/rooms.ts'
 
 const docs = join(import.meta.dirname, '../../../docs')
 const KINDS: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
-const ROOMS = ['cozy-otter-7k3f9', 'freitag-für-müde', 'a&b=c?d#e/f%20', '100%', "<img-src=x-onerror='x'>"]
+const ROOMS = ['cozy-otter-7k3f9', 'fluffy-hedgehog-7k3f9-m2xq8', 'freitag-für-müde', 'a&b=c?d#e/f%20', '100%', "<img-src=x-onerror='x'>"]
 
 test('says who is invited where, in both languages and on every computer', async () => {
   const asked: string[] = []
@@ -59,6 +59,7 @@ test('says who is invited where, in both languages and on every computer', async
   await page.setViewportSize({ width: 1100, height: 900 })
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: 'test-results/look/page-invite.png' })
+  await expect(page.getByText('Everybody needs Sofa 1.0 or newer.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Download for Windows' })).not.toHaveClass(/second/)
   await expect(page.getByRole('link', { name: 'Download for Linux' })).toHaveClass(/second/)
 
@@ -74,6 +75,7 @@ test('says who is invited where, in both languages and on every computer', async
   await expect(page.locator('html')).toHaveAttribute('lang', 'de')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Du bist eingeladen!')
   await expect(page.locator('.files a').first()).toHaveText('Für Linux laden (.deb)')
+  await expect(page.getByText('Alle brauchen Sofa 1.0 oder neuer.')).toBeVisible()
   expect(await page.locator('body').innerText()).not.toMatch(/undefined|Open|Copy|Download/)
   expect(await fits()).toBe(true)
   await page.screenshot({ path: 'test-results/look/page-german-small.png' })

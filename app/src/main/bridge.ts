@@ -27,12 +27,13 @@ export function startBridge(profile: Profile, film: string, onEvent: (e: BridgeE
   const [program = '', ...first] = bridgeCommand()
   const args = [
     ...first,
-    ...['--config-dir', folders.syncplay, '--host', server, `--name=${profile.name}`, `--room=${profile.room}`],
+    ...['--config-dir', folders.syncplay, `--name=${profile.name}`],
+    ...(profile.solo ? ['--solo'] : ['--host', server, `--room=${profile.room}`]),
     // Without mpv the bridge still starts, and reports it in its own words
     ...['--mpv', findMpv()?.[0] ?? 'mpv', '--file', film, '--film-folder', filmFolder, '--hidden'],
     ...mpvArgs().map((arg) => `--mpv-arg=${arg}`),
   ]
-  log('app', `starting the bridge: ${program} ${first.join(' ')}`)
+  log('app', `starting the bridge${profile.solo ? ', alone' : ''}: ${program} ${first.join(' ')}`)
   const child = spawn(program, args, { windowsHide: true })
   let listening = true
 

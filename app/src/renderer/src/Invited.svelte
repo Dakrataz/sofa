@@ -4,7 +4,8 @@
   interface Props {
     /** the room of the invite */
     there: string
-    here: string
+    /** null: alone, in no room at all */
+    here: string | null
   }
   let { there, here }: Props = $props()
 
@@ -16,8 +17,8 @@
 </script>
 
 <div class="screen" role="alertdialog" aria-labelledby="invited" aria-describedby="where">
-  <h1 id="invited">{t.title}</h1>
-  <p id="where">{t.text(there, here)}</p>
+  <h1 id="invited">{here === null ? t.titleAlone : t.title}</h1>
+  <p id="where">{here === null ? t.textAlone(there) : t.text(there, here)}</p>
   <div class="buttons">
     <button class="big" onclick={() => window.sofa.answerInvite(true)}>{t.go}</button>
     <button class="other" bind:this={stay} onclick={() => window.sofa.answerInvite(false)}>{t.stay}</button>

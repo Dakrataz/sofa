@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { view } from '../../src/main/room.ts'
 import { WISHES, type Wish } from '../../src/shared/types.ts'
-import { ENOUGH, file, House, LENGTH, video } from './house.ts'
+import { ENOUGH, file, House, idOf, LENGTH, video } from './house.ts'
 
 const evening = (...people: [string, Parameters<House['join']>[1]?][]): House => {
   const house = new House()
@@ -198,12 +198,12 @@ describe('one more?', () => {
   it('survives nonsense', () => {
     const house = evening(['Alex'], ['Mia'])
     for (const data of [null, 5, [], [5], [5, 9], [5, 'length'], [4, 0], ['5', 0], [5, -1], [5, 0.5]]) {
-      house.does('Alex', { type: 'bridge', event: { event: 'signal', from: 'Mia', me: false, kind: 'vote', data } })
+      house.does('Alex', { type: 'bridge', event: { event: 'signal', from: idOf('Mia'), me: false, kind: 'vote', data } })
     }
     expect(house.state('Alex').round?.wishes).toEqual({})
     for (const more of ['5', NaN, 1e9, 5.5, null]) {
-      house.does('Alex', { type: 'bridge', event: { event: 'signal', from: 'Mia', me: false, kind: 'look', data: ['Mia', 0, 0, 'sMia', '', 0, 0, 0, 0, '', more] } })
-      expect(house.state('Alex').friends['Mia']?.next).toBe(0)
+      house.does('Alex', { type: 'bridge', event: { event: 'signal', from: idOf('Mia'), me: false, kind: 'look', data: ['Mia', 0, 0, 'sMia', '', 0, 0, 0, 0, '', more] } })
+      expect(house.state('Alex').friends[idOf('Mia')]?.next).toBe(0)
     }
   })
 

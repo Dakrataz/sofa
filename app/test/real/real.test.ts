@@ -420,6 +420,45 @@ test('two apps skip the opening, go back 15 seconds, and skip the ending', async
   }
 })
 
+test('alone: no server, no internet, and the film just plays', async ({ open, tag }) => {
+  test.skip(!windowsOnly, 'looks at the film windows with Windows functions')
+  const one = film('Paper Birds - 01.mkv', 16)
+  film('Paper Birds - 02.mkv', 40)
+  const { page, choose, folder } = await open('Alex', { server: 'sofa-test.invalid:8997', knownHost: 'also-nothing.invalid' })
+  const now = (): Film | undefined => films(tag)['Alex']
+  await press(page, 'Just me')
+  await choose(one)
+  await press(page, 'Drop your video here')
+  await expect(page.getByText('you need no internet')).toBeVisible()
+  const pressed = Date.now()
+  await press(page, 'Watch now')
+  await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+  await expect.poll(() => now()?.time ?? 0, { intervals: [100] }).toBeGreaterThan(0.2)
+  console.log(`alone: the film runs ${((Date.now() - pressed) / 1000).toFixed(1)} s after the click`)
+  expect(now()).toMatchObject({ paused: false, muted: false, minimized: false, taskbar: true, fullscreen: true })
+
+  // The end, the next one, and it opens by itself
+  await expect(page.getByRole('heading', { name: 'One more?' })).toBeVisible()
+  await press(page, 'One more')
+  await expect(page.getByRole('button', { name: 'Show the film' })).toBeVisible()
+  await expect.poll(() => now()?.time ?? 0).toBeGreaterThan(4)
+  expect(now()).toMatchObject({ paused: false, fullscreen: true })
+
+  // Closed with the X, and on again at the same spot
+  const spot = now()?.time ?? 0
+  films(`${tag}-Alex`, 'close')
+  await expect(page.getByText('Your film waits for you here.')).toBeVisible()
+  await press(page, 'Watch now')
+  await expect.poll(() => now()?.paused).toBe(false)
+  expect(Math.abs((now()?.time ?? 0) - spot)).toBeLessThan(5)
+
+  const log = readFileSync(join(folder, 'logs/sofa.log'), 'utf8')
+  expect(log).toContain('starting the bridge, alone')
+  expect(log).not.toMatch(/\[problem\]|syncplay\.pl|sofa-test\.invalid/)
+  await press(page, 'Back')
+  await expect.poll(() => Object.keys(films(tag))).toEqual([])
+})
+
 test('Sofa crashes: the film goes too, nothing is left running', async ({ open, tag }) => {
   test.skip(!windowsOnly, 'looks at the film windows with Windows functions')
   const port = 19800 + (process.pid % 100)

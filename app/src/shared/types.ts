@@ -6,7 +6,7 @@ export const WEAR_COUNT = 4
 /** orange living room, rainy apartment, cinema, cozy cabin */
 export const THEME_COUNT = 4
 export const NAME_MAX = 14
-export const ROOM_MAX = 24
+export const ROOM_MAX = 32
 
 /** the languages Sofa speaks */
 export type Language = 'en' | 'de'
@@ -14,6 +14,8 @@ export type Language = 'en' | 'de'
 export interface Profile {
   name: string
   room: string
+  /** watches alone: no room, no friends and no internet */
+  solo: boolean
   look: number
   /** 0: nothing */
   wears: number
@@ -101,6 +103,8 @@ export type MainButton = 'ready' | 'undo' | 'start' | 'join' | 'show'
 export interface AppState {
   phase: Phase
   room: string
+  /** I watch alone. Everything about friends is hidden */
+  solo: boolean
   /** the same for everyone in the room */
   theme: number
   canReact: boolean
@@ -120,6 +124,8 @@ export interface AppState {
   count: number
   /** a short sentence about what just happened, or null */
   note: string | null
+  /** what somebody should know who sits in a room for friends without any friends, or null */
+  lonely: string | null
   problem: ProblemCode | null
   /** the film would carry on somewhere in the middle, but could also start at 0:00 */
   canStartOver: boolean
@@ -173,6 +179,8 @@ export interface FilmState {
   title: string
   episode: string
   online: boolean
+  /** Nobody else is there: no chat, no reactions, no cards */
+  solo: boolean
   /** no movement, for people who asked their computer or Sofa for that */
   quiet: boolean
   /** easier to draw, for a slow computer */

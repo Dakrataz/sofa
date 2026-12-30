@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { readInvite, tidyRoom } from '../../shared/rooms.ts'
+  import { isEasyToGuess, readInvite, tidyRoom } from '../../shared/rooms.ts'
   import { NAME_MAX, ROOM_MAX, type Profile, type Video } from '../../shared/types.ts'
   import Character from './Character.svelte'
   import { looks } from './looks.ts'
@@ -26,12 +26,15 @@
   let nameField = $state<HTMLInputElement>()
   let dropArea = $state<HTMLButtonElement>()
 
-  const missing = $derived(!profile.name.trim() ? 'name' : !video ? 'video' : null)
+  const missing = $derived(!profile.solo && !profile.name.trim() ? 'name' : !video ? 'video' : null)
+  /** An invite brings the room along, and nobody can change it then */
+  const easy = $derived(!invited && isEasyToGuess(profile.room))
   const nudge = $derived(nudged ? missing : null)
   const hint = $derived.by(() => {
     if (unreadable) return t.hint.unreadable
     if (nudge === 'name') return t.hint.noName
     if (nudge === 'video') return t.hint.noVideo
+    if (profile.solo) return video ? t.hint.alone : t.hint.stays
     return video ? t.hint.sameFile : invited ? t.hint.invited : t.hint.stays
   })
 
@@ -55,10 +58,17 @@
 </script>
 
 <form class="screen" onsubmit={sit}>
-  <h1>{t.title}</h1>
+  <div class="top">
+    <h1>{profile.solo ? t.titleAlone : t.title}</h1>
+    <div class="mode" role="group" aria-label={t.who}>
+      {#each [false, true] as solo (solo)}
+        <button type="button" aria-pressed={profile.solo === solo} disabled={seating} onclick={() => (profile.solo = solo)}>{solo ? t.alone : t.friends}</button>
+      {/each}
+    </div>
+  </div>
   <div class="columns">
     <div class="who">
-      <div class="fields">
+      {#if !profile.solo}<div class="fields">
         <div class="field">
           <label for="name">{t.name}</label>
           <input
@@ -89,12 +99,14 @@
             maxlength={ROOM_MAX}
             autocomplete="off"
             spellcheck="false"
+            aria-describedby={easy ? 'easy' : undefined}
             disabled={seating}
             onpaste={paste}
             onblur={() => (profile.room = tidyRoom(profile.room))}
           />
+          {#if easy}<div id="easy" class="easy">{t.easy}</div>{/if}
         </div>
-      </div>
+      </div>{/if}
       <div class="field" role="group" aria-labelledby="looks">
         <div class="label" id="looks">{t.look}</div>
         <div class="looks">
@@ -146,7 +158,7 @@
   </div>
 
   <div class="go">
-    <button class="big" disabled={seating || looking}>{seating ? t.going : t.go}</button>
+    <button class="big" disabled={seating || looking}>{seating ? t.going : profile.solo ? t.watch : t.go}</button>
     {#if seating}
       <button type="button" class="link" onclick={onback}>{words.texts.problem.back}</button>
     {/if}
@@ -164,8 +176,39 @@
     background: #fff;
   }
   h1 {
-    font-size: 38px;
+    font-size: 36px;
     line-height: 1.1;
+  }
+  /* Next to the choice who watches, or the big button below would be out of sight */
+  @media (max-width: 900px) {
+    h1 {
+      font-size: 29px;
+    }
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .mode {
+    display: flex;
+    padding: 4px;
+    border: 2px solid var(--plum);
+    border-radius: 26px;
+  }
+  .mode button {
+    min-height: 40px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 20px;
+    background: none;
+    font-weight: 800;
+  }
+  .mode button[aria-pressed='true'] {
+    background: var(--plum);
+    color: #fff;
   }
   .columns {
     display: flex;
@@ -173,7 +216,7 @@
     gap: 20px 28px;
   }
   .who {
-    flex: 1 1 320px;
+    flex: 3 1 352px; /* all characters in one row */
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -185,7 +228,10 @@
     gap: 14px;
   }
   .fields .field {
-    flex: 1 1 150px;
+    flex: 1 1 130px;
+  }
+  .fields .field + .field {
+    flex: 2 1 210px;
   }
   .field {
     min-width: 0;
@@ -210,7 +256,7 @@
   input {
     width: 100%;
     height: 50px;
-    padding: 0 14px;
+    padding: 0 12px;
     border: 2px solid var(--plum);
     border-radius: 12px;
     background: #fff;
@@ -219,6 +265,12 @@
   }
   input[aria-invalid='true'] {
     border-color: #d42f4b;
+  }
+  .easy {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--soft);
   }
   .looks {
     display: flex;
@@ -243,7 +295,7 @@
   }
   .drop {
     position: relative;
-    flex: 1 1 300px;
+    flex: 2 1 250px;
     min-width: 0;
     min-height: 176px;
     padding: 0;

@@ -1,4 +1,5 @@
 twisted[tls]
+cryptography
 pem
 certifi
 service_identity

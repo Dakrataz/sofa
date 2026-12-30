@@ -8,14 +8,15 @@
 
   const t = $derived(words.texts.room)
   const title = $derived(room.video?.title ?? '')
+  const note = $derived(room.note ?? room.lonely)
 </script>
 
-<div class={['screen', { asking: room.more }]}>
+<div class={['screen', { asking: room.more && !room.solo }]}>
   <svg class="scene" aria-hidden="true"><use href="#scene" /></svg>
   <svg class="crane one" aria-hidden="true"><use href="#crane" /></svg>
   <svg class="crane two" aria-hidden="true"><use href="#crane" /></svg>
 
-  <div class="note" role="status">{#if room.note}<span>{room.note}</span>{/if}</div>
+  <div class="note" role="status">{#if note}<span>{note}</span>{/if}</div>
 
   <div class={['count', { counting: room.phase === 'counting' }]} role="status">
     {room.phase === 'counting' ? room.count : ''}
@@ -24,7 +25,7 @@
   {#if room.rest}
     <div class="rest"><Break rest={room.rest} disabled={!room.canReact} /></div>
   {/if}
-  {#if room.phase === 'waiting'}
+  {#if room.phase === 'waiting' && !room.solo}
     <div class="reactions"><Reactions disabled={!room.canReact} /></div>
   {/if}
 
